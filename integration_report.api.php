@@ -44,10 +44,12 @@ class MyModuleExampleIntegrationReport extends IntegrationReportBase {
    *       Whether the status callback needs to be performed over https.
    *       NULL uses the protocol of the status page.
    *   - 'use_callback' (bool, optional - default: TRUE)
-   *       Whether to use the standard iFrame callback method.
+   *       Whether to use the standard iFrame callback method. If FALSE, the
+   *       callback URL returns 404.
    *   - 'access' (bool, optional - default: TRUE)
    *       Whether the status check is available based on additional custom
-   *       conditions such as environment or user permission.
+   *       conditions such as environment or user permission. If FALSE, the
+   *       callback URL returns 403.
    */
   public function info(): array {
     return [
