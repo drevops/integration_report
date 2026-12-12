@@ -26,7 +26,7 @@
 
 ---
 
-![screenshot](https://user-images.githubusercontent.com/378794/39668688-daf598bc-5117-11e8-9d15-5459278d164e.png)
+![The Integration report page with 2 example reports, each showing OK and its response time](.github/assets/screenshot.png)
 
 Integration Report checks the 3rd-party services your Drupal site calls and shows every result on 1 page. You write a report class for each API endpoint, and the page shows each report's result, response time and messages. You can also write a report for a module that has no status page of its own.
 
