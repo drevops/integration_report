@@ -97,7 +97,7 @@ interface IntegrationReportInterface {
   /**
    * Get SecureCallback.
    */
-  public function isSecureCallback(): bool|NULL;
+  public function isSecureCallback(): ?bool;
 
   /**
    * Set access.

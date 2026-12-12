@@ -1,6 +1,6 @@
 {
     "name": "drupal/integration_report",
-    "description": "Drupal module to report on availability status of 3-rd party endpoints.",
+    "description": "Drupal module to report on availability status of 3rd-party endpoints.",
     "type": "drupal-module",
     "license": "GPL-2.0-or-later",
     "keywords": [

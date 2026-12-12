@@ -131,7 +131,7 @@ abstract class IntegrationReportBase implements IntegrationReportInterface {
   /**
    * {@inheritDoc}
    */
-  public function isSecureCallback(): bool|NULL {
+  public function isSecureCallback(): ?bool {
     return $this->secureCallback;
   }
 

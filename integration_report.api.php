@@ -25,7 +25,7 @@ use Symfony\Component\HttpFoundation\Response;
  * @codeCoverageIgnore
  */
 // phpcs:disable
-class MyModuleExampleIntegrationReportBase extends IntegrationReportBase {
+class MyModuleExampleIntegrationReport extends IntegrationReportBase {
 
   /**
    * Define the properties of the status.

@@ -12,7 +12,7 @@ use Drupal\Core\Render\RendererInterface;
 use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\Core\Url;
 use Drupal\integration_report\IntegrationReportHelperTrait;
-use Drupal\integration_report\IntegrationReportManager;
+use Drupal\integration_report\IntegrationReportManagerInterface;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -41,13 +41,13 @@ class IntegrationReportController extends ControllerBase {
   /**
    * IntegrationReportController constructor.
    *
-   * @param \Drupal\integration_report\IntegrationReportManager $reportManager
+   * @param \Drupal\integration_report\IntegrationReportManagerInterface $reportManager
    *   The report manager.
    * @param \Drupal\Core\Render\RendererInterface $renderer
    *   The renderer service.
    */
   public function __construct(
-    protected IntegrationReportManager $reportManager,
+    protected IntegrationReportManagerInterface $reportManager,
     RendererInterface $renderer,
   ) {
     $this->renderer = $renderer;
