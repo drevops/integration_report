@@ -25,10 +25,10 @@ interface IntegrationReportManagerInterface {
    * @param int $priority
    *   Priority to add. Read from the service tags. Used to sort reports.
    *
-   * @return \Drupal\integration_report\IntegrationReportManager
+   * @return \Drupal\integration_report\IntegrationReportManagerInterface
    *   Integration report manager.
    */
-  public function addReport(IntegrationReportInterface $report, int $priority = 0): IntegrationReportManager;
+  public function addReport(IntegrationReportInterface $report, int $priority = 0): IntegrationReportManagerInterface;
 
   /**
    * Find report by the short class name.

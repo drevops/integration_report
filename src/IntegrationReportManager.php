@@ -30,7 +30,7 @@ class IntegrationReportManager implements IntegrationReportManagerInterface {
   /**
    * {@inheritDoc}
    */
-  public function addReport(IntegrationReportInterface $report, int $priority = 0): IntegrationReportManager {
+  public function addReport(IntegrationReportInterface $report, int $priority = 0): static {
     $this->reports[$priority][] = $report;
 
     return $this;

@@ -13,7 +13,7 @@ use Drupal\Core\Routing\UrlGeneratorInterface;
 use Drupal\Core\Utility\UnroutedUrlAssemblerInterface;
 use Drupal\integration_report\Controller\IntegrationReportController;
 use Drupal\integration_report\IntegrationReportInterface;
-use Drupal\integration_report\IntegrationReportManager;
+use Drupal\integration_report\IntegrationReportManagerInterface;
 use Drupal\Tests\UnitTestCase;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
@@ -68,7 +68,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
     $report = $this->createMock(IntegrationReportInterface::class);
     $report->method('menuCallback')->willReturn('<html>payload</html>');
 
-    $manager = $this->createMock(IntegrationReportManager::class);
+    $manager = $this->createMock(IntegrationReportManagerInterface::class);
     $manager->expects($this->once())
       ->method('findReport')
       ->with('TestClass')
@@ -88,7 +88,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
    * Test that jsCallback returns 400 and logs a warning on missing report.
    */
   public function testJsCallbackWarning(): void {
-    $manager = $this->createMock(IntegrationReportManager::class);
+    $manager = $this->createMock(IntegrationReportManagerInterface::class);
     $manager->method('findReport')->willReturn(NULL);
 
     $this->logger->expects($this->once())
@@ -107,7 +107,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
    * Test that jsCallback sanitises the class name before lookup.
    */
   public function testJsCallbackEscapesClassName(): void {
-    $manager = $this->createMock(IntegrationReportManager::class);
+    $manager = $this->createMock(IntegrationReportManagerInterface::class);
     $manager->expects($this->once())
       ->method('findReport')
       ->with($this->logicalAnd(
@@ -124,7 +124,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
    * Test the static factory builds the controller from container services.
    */
   public function testCreate(): void {
-    $manager = $this->createMock(IntegrationReportManager::class);
+    $manager = $this->createMock(IntegrationReportManagerInterface::class);
     $manager->method('getReports')->willReturn([]);
     $renderer = $this->createMock(RendererInterface::class);
 
@@ -145,7 +145,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
    * Test overview returns the table skeleton when there are no reports.
    */
   public function testOverviewEmpty(): void {
-    $manager = $this->createMock(IntegrationReportManager::class);
+    $manager = $this->createMock(IntegrationReportManagerInterface::class);
     $manager->method('getReports')->willReturn([]);
 
     $controller = new IntegrationReportController($manager, $this->createMock(RendererInterface::class));
@@ -178,7 +178,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
     $denied->expects($this->never())->method('isUseCallback');
     $denied->expects($this->never())->method('statusPage');
 
-    $manager = $this->createMock(IntegrationReportManager::class);
+    $manager = $this->createMock(IntegrationReportManagerInterface::class);
     $manager->method('getReports')->willReturn([$allowed, $denied]);
 
     $controller = new IntegrationReportController($manager, $this->createMock(RendererInterface::class));
@@ -199,7 +199,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
     $report->method('getName')->willReturn('JS Report');
     $report->method('getDescription')->willReturn('Has JS');
 
-    $manager = $this->createMock(IntegrationReportManager::class);
+    $manager = $this->createMock(IntegrationReportManagerInterface::class);
     $manager->method('getReports')->willReturn([$report]);
 
     $renderer = $this->createMock(RendererInterface::class);
@@ -225,7 +225,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
     $report->method('getName')->willReturn('Iframe Report');
     $report->method('getDescription')->willReturn('Has iframe');
 
-    $manager = $this->createMock(IntegrationReportManager::class);
+    $manager = $this->createMock(IntegrationReportManagerInterface::class);
     $manager->method('getReports')->willReturn([$report]);
 
     $controller = new IntegrationReportController($manager, $this->createMock(RendererInterface::class));
@@ -249,7 +249,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
     $report->method('getName')->willReturn('Status Page Report');
     $report->method('getDescription')->willReturn('Has status page');
 
-    $manager = $this->createMock(IntegrationReportManager::class);
+    $manager = $this->createMock(IntegrationReportManagerInterface::class);
     $manager->method('getReports')->willReturn([$report]);
 
     $controller = new IntegrationReportController($manager, $this->createMock(RendererInterface::class));
@@ -271,7 +271,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
     $report->method('getName')->willReturn('Row Report');
     $report->method('getDescription')->willReturn('Row Description');
 
-    $manager = $this->createMock(IntegrationReportManager::class);
+    $manager = $this->createMock(IntegrationReportManagerInterface::class);
     $manager->method('getReports')->willReturn([$report]);
 
     $controller = new IntegrationReportController($manager, $this->createMock(RendererInterface::class));
