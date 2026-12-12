@@ -15,7 +15,7 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * The Integration Report Manager will collect and instantiate this class.
  *
- * Register this class as a service within your module and add a tag:
+ * Register the class as a module service with this tag:
  *
  * @code
  * tags:
@@ -77,11 +77,10 @@ class MyModuleExampleIntegrationReportBase extends IntegrationReportBase {
    * @SuppressWarnings(PHPMD.ElseExpression)
    */
   public function callback(): array {
-    // Perform a request on an example url.
     $url = 'http://example.com';
     $response = \Drupal::httpClient()->get($url, ['headers' => ['Accept' => 'text/plain']]);
     $messages = [];
-    // Check for a 200 response and the word 'domain' in the response.
+
     if ($response->getStatusCode() == Response::HTTP_OK && str_contains($response->getBody()->getContents(), 'domain')) {
       $success = TRUE;
       $messages[] = $this->t('@url was retrieved successfully.', [

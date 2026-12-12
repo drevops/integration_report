@@ -11,9 +11,9 @@ use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\Core\StringTranslation\TranslationInterface;
 
 /**
- * Class IntegrationReport.
+ * Base class for integration reports.
  *
- * Extend this class in your custom implementation.
+ * Report implementations extend this class.
  */
 abstract class IntegrationReportBase implements IntegrationReportInterface {
 
@@ -52,14 +52,12 @@ abstract class IntegrationReportBase implements IntegrationReportInterface {
   protected ?bool $secureCallback = NULL;
 
   /**
-   * Check whether the status check should be available in this environment.
+   * Whether the status check is available in this environment.
    */
   protected bool $access = TRUE;
 
   /**
-   * Class constructor.
-   *
-   * Extract status meta information and fill the class variables.
+   * Populates the report properties from info().
    *
    * @throws \ReflectionException
    */
@@ -68,14 +66,17 @@ abstract class IntegrationReportBase implements IntegrationReportInterface {
     $this->renderer = $renderer;
 
     $info = $this->info();
-    if ($info !== []) {
-      $this->name = $info['name'] ?? '';
-      $this->description = $info['description'] ?? '';
-      $this->js = $info['js'] ?? NULL;
-      $this->useCallback = $info['use_callback'] ?? TRUE;
-      $this->secureCallback = $info['secure_callback'] ?? NULL;
-      $this->access = $info['access'] ?? TRUE;
+
+    if ($info === []) {
+      return;
     }
+
+    $this->name = $info['name'] ?? '';
+    $this->description = $info['description'] ?? '';
+    $this->js = $info['js'] ?? NULL;
+    $this->useCallback = $info['use_callback'] ?? TRUE;
+    $this->secureCallback = $info['secure_callback'] ?? NULL;
+    $this->access = $info['access'] ?? TRUE;
   }
 
   /**
@@ -169,22 +170,14 @@ abstract class IntegrationReportBase implements IntegrationReportInterface {
    * @throws \Exception
    */
   public function menuCallback(): string {
-    // Log the time in which the menu callback php task begun.
     $start_time = round(microtime(TRUE) * 1000);
-
-    // Perform the report's callback function.
     $results = $this->callback();
-
-    // Log the amount of time it took for the callback function to complete.
     $results['time'] = round(microtime(TRUE) * 1000) - $start_time;
 
-    // Get the class name for the current class.
     $results['class'] = static::getShortClassName($this);
-
-    // Add the type so that postMessages are distinguished.
+    // The type distinguishes report postMessages from other messages.
     $results['type'] = 'IntegrationReportHandler';
 
-    // Format any messages as an unordered list.
     if (isset($results['messages'])) {
       $element = [
         '#theme' => 'item_list',
@@ -199,7 +192,6 @@ abstract class IntegrationReportBase implements IntegrationReportInterface {
       $results['message'] = '';
     }
 
-    // Encode the results as a json response and return in a postMessage.
     $encoded_js_result = Json::encode($results);
 
     return '<!DOCTYPE html><head><script type="text/javascript">parent.postMessage(' . $encoded_js_result . ', window.location.origin);</script></head><body></body></html>';

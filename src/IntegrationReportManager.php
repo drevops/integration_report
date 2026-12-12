@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace Drupal\integration_report;
 
 /**
- * Class IntegrationReportManager.
- *
  * Manages gathered reports.
  *
  * @package Drupal\integration_report
@@ -42,8 +40,7 @@ class IntegrationReportManager implements IntegrationReportManagerInterface {
    * {@inheritDoc}
    */
   public function findReport(string $class): ?IntegrationReportInterface {
-    $reports = $this->getReports();
-    foreach ($reports as $report) {
+    foreach ($this->getReports() as $report) {
       if (str_contains(static::getShortClassName($report), $class)) {
         return $report;
       }

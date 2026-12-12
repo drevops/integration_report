@@ -14,8 +14,6 @@ use GuzzleHttp\ClientInterface;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Class IntegrationReportExample2.
- *
  * Example for the IntegrationReport module.
  *
  * @codeCoverageIgnore
@@ -90,14 +88,13 @@ class IntegrationReportExample2 extends IntegrationReportBase {
    * @throws \GuzzleHttp\Exception\GuzzleException
    */
   public function callback(): array {
-    // Perform a request on an example url.
-    // This is where you would call your own API client and return a result
-    // based on received response.
+    // A real report calls its own API client here and builds the result from
+    // the response.
     $url = 'http://example.com';
     $response = $this->client->request('GET', $url, ['headers' => ['Accept' => 'text/plain']]);
 
-    // Check for a 200 response and the word 'domain' in the response.
     $messages = [];
+
     if ($response->getStatusCode() === Response::HTTP_OK && str_contains($response->getBody()->getContents(), 'domain')) {
       $success = TRUE;
       $messages[] = $this->t('@url was retrieved successfully.', [

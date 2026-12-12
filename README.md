@@ -28,36 +28,126 @@
 
 ![screenshot](https://user-images.githubusercontent.com/378794/39668688-daf598bc-5117-11e8-9d15-5459278d164e.png)
 
-## Why?
-
-If your website has 3rd-party integration with one or multiple 3rd-party
-services via API endpoints, this module allows to call the endpoints and
-see all the response information within a single page.
-
-You may also implement status check on behalf of any other Drupal module that
-does not have such information page.
+Integration Report checks the 3rd-party services your Drupal site calls and shows every result on 1 page. You write a report class for each API endpoint, and the page shows each report's result, response time and messages. You can also write a report for a module that has no status page of its own.
 
 ## Features
 
-- Single page for all status checks.
-- `<iframe>`-based status checks (useful for SSO with redirects).
+- 1 page lists every report: **Reports > Integration report**, at `/admin/reports/integrations`.
+- Each report's check loads in its own `<iframe>`, which suits checks that redirect, such as single sign-on (SSO).
+- A report can add its own JavaScript file and markup below the table.
+- A report whose `info()` returns `'access' => FALSE` stays off the page, such as in production.
 
-## Getting started
+## Installation
 
-1. Extend `IntegrationReport` class with your 3rd-party endpoint request
-   methods.
-2. Register this class as a service in your custom module and tag it:
+The module requires Drupal 10, 11 or 12 and PHP 8.3 or newer. Install it with Composer and enable it with Drush:
 
-        services:
-          example_integration_report:
-            class: Drupal\example\ExampleIntegrationReport
-            tags:
-              - { name: integration_report }
+```bash
+composer require drupal/integration_report
+drush pm:install integration_report
+```
 
-3. Go to `/admin/reports/integrations` to check the status.
+Grant the **Access integration report** permission to the roles that use the page. Drupal marks this permission as restricted, so grant it only to trusted roles.
 
-Refer to [integration_report.api.php](integration_report.api.php) and
-`modules/integration_report_example` for an implementation example.
+## Usage
+
+A report is a class that extends `IntegrationReportBase`, registered as a service with the `integration_report` tag.
+
+### Add a report
+
+To add a report that checks an API endpoint from your module `my_module`:
+
+1. Create `src/MyApiReport.php` in `my_module` with the following content:
+
+   ```php
+   <?php
+
+   declare(strict_types=1);
+
+   namespace Drupal\my_module;
+
+   use Drupal\integration_report\IntegrationReportBase;
+
+   class MyApiReport extends IntegrationReportBase {
+
+     public function info(): array {
+       return [
+         'name' => $this->t('My API'),
+         'description' => $this->t('Checks the My API health endpoint.'),
+       ];
+     }
+
+     public function callback(): array {
+       $url = 'https://api.example.com/health';
+       $options = ['http_errors' => FALSE];
+       $response = \Drupal::httpClient()->get($url, $options);
+       $code = $response->getStatusCode();
+
+       return [
+         'success' => $code === 200,
+         'messages' => [$this->t('HTTP status: @code', ['@code' => $code])],
+       ];
+     }
+
+   }
+   ```
+
+   Replace `https://api.example.com/health` with the URL of your endpoint. `info()` sets the report's settings, and `callback()` runs the check.
+
+2. Register the class in `my_module.services.yml`. Pass the 2 services that `IntegrationReportBase` requires, and tag the service with `integration_report`:
+
+   ```yaml
+   services:
+     my_module.my_api_report:
+       class: Drupal\my_module\MyApiReport
+       arguments: ['@string_translation', '@renderer']
+       tags:
+         - { name: integration_report }
+   ```
+
+   To change the order of the rows, add a `priority` to the tag, such as `{ name: integration_report, priority: 10 }`. The default priority is `0`, and rows with a higher priority come first.
+
+3. Rebuild the caches:
+
+   ```bash
+   drush cache:rebuild
+   ```
+
+4. Open `/admin/reports/integrations`. Confirm that the **My API** row shows **OK** and the response time.
+
+`callback()` returns 2 keys: `success` is a boolean, and `messages` is a list of strings or `$this->t()` values that the row shows. To add markup below the table, return it as a string from `statusPage()`.
+
+### Report settings
+
+The array that `info()` returns takes the following keys:
+
+| Key | Default | Description |
+|---|---|---|
+| `name` | Empty | The name in the report's row. |
+| `description` | Empty | The text under the name. |
+| `js` | None | The URL of a JavaScript file that the page loads. |
+| `use_callback` | `TRUE` | If `TRUE`, the row gets an `<iframe>` whose URL runs `callback()`. If `FALSE`, nothing runs `callback()` and the row keeps showing **Loading...**. |
+| `secure_callback` | `NULL` | If `TRUE`, the `<iframe>` URL uses HTTPS. If `FALSE`, it uses HTTP. If `NULL`, it uses the protocol of the report page. |
+| `access` | `TRUE` | If `FALSE`, the page leaves the report out. |
+
+### Report results
+
+Each row starts amber with **Loading...** in its **Result** column. The row changes after `callback()` returns:
+
+| Result of `callback()` | Row | **Result** column |
+|---|---|---|
+| `success` is `TRUE` and the check takes under 10 seconds | Green | **OK** and the time |
+| `success` is `FALSE` | Red, with its messages open | **FAIL** and the time |
+| `success` is `TRUE` and the check takes 10 seconds or more | Amber | The time only |
+
+Click a row to show or hide its messages.
+
+### Examples
+
+[integration_report.api.php](integration_report.api.php) documents the methods that a report class implements. The Integration Report Example module in `modules/integration_report_example` holds 2 working reports. Enable it to see them on the page:
+
+```bash
+drush pm:install integration_report_example
+```
 
 ## Contributing
 

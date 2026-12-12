@@ -31,12 +31,10 @@ class IntegrationReportXssJsTest extends IntegrationReportJsTestBase {
 
     $this->drupalGet('/admin/reports/integrations');
 
-    // Wait for the page JS to be ready.
     $this->assertJsCondition('typeof Drupal.IntegrationReport !== "undefined"');
 
-    // Send a malicious postMessage with XSS payloads in message. An empty
-    // 'src' fails without a network request, so an unsanitized 'onerror'
-    // handler runs before the assertion below.
+    // An empty 'src' fails without a network request, so an unsanitized
+    // 'onerror' handler runs before the assertion below.
     $this->getSession()->executeScript(<<<JS
       window.postMessage({
         type: 'IntegrationReportHandler',
@@ -47,20 +45,16 @@ class IntegrationReportXssJsTest extends IntegrationReportJsTestBase {
       }, window.location.origin);
     JS);
 
-    // Wait for the postMessage to be processed.
     $this->assertJsCondition('document.querySelector("[data-status-result=IntegrationReportExample1]").classList.contains("status-report-complete")', 5000);
 
-    // Verify the XSS payload did not execute.
     $xss_executed = $this->getSession()->evaluateScript('window.xssExecuted === true');
     $this->assertFalse($xss_executed, 'XSS payload in message did not execute.');
 
-    // Verify dangerous HTML was stripped.
     $message_html = $this->getSession()->evaluateScript('document.querySelector("[data-status-result=IntegrationReportExample1] .status-report-message").innerHTML');
     $this->assertStringNotContainsString('<img', $message_html, 'img tag was stripped.');
     $this->assertStringNotContainsString('<script', $message_html, 'script tag was stripped.');
     $this->assertStringNotContainsString('onerror', $message_html, 'Event handler was stripped.');
 
-    // Verify safe HTML was preserved.
     $this->assertStringContainsString('<ul>', $message_html, 'Safe ul tag was preserved.');
     $this->assertStringContainsString('<li>', $message_html, 'Safe li tag was preserved.');
     $this->assertStringContainsString('Safe item', $message_html, 'Safe text content was preserved.');
@@ -76,7 +70,6 @@ class IntegrationReportXssJsTest extends IntegrationReportJsTestBase {
 
     $this->drupalGet('/admin/reports/integrations');
 
-    // Wait for the page JS to be ready.
     $this->assertJsCondition('typeof Drupal.IntegrationReport !== "undefined"');
 
     // Inject a cross-origin iframe that sends a postMessage.
@@ -94,10 +87,8 @@ class IntegrationReportXssJsTest extends IntegrationReportJsTestBase {
       }, window.location.origin);
     JS);
 
-    // Wait for the postMessage to be processed.
     $this->assertJsCondition('document.querySelector("[data-status-result=IntegrationReportExample1]").classList.contains("status-report-complete")', 5000);
 
-    // Verify same-origin message was accepted.
     $response = $this->getSession()->evaluateScript('document.querySelector("[data-status-result=IntegrationReportExample1] .status-report-message").textContent');
     $this->assertStringContainsString('origin-test-marker', $response, 'Same-origin postMessage was accepted.');
   }
@@ -114,7 +105,6 @@ class IntegrationReportXssJsTest extends IntegrationReportJsTestBase {
 
     $this->assertJsCondition('typeof Drupal.IntegrationReport !== "undefined"');
 
-    // Send a postMessage with a manipulated time value.
     $this->getSession()->executeScript(<<<JS
       window.postMessage({
         type: 'IntegrationReportHandler',
@@ -127,7 +117,6 @@ class IntegrationReportXssJsTest extends IntegrationReportJsTestBase {
 
     $this->assertJsCondition('document.querySelector("[data-status-result=IntegrationReportExample2]").classList.contains("status-report-complete")', 5000);
 
-    // Verify time XSS did not execute.
     $xss_time = $this->getSession()->evaluateScript('window.xssTime === true');
     $this->assertFalse($xss_time, 'XSS payload in time did not execute.');
 
@@ -148,7 +137,6 @@ class IntegrationReportXssJsTest extends IntegrationReportJsTestBase {
 
     $this->assertJsCondition('typeof Drupal.IntegrationReport !== "undefined"');
 
-    // Send a postMessage with typical Drupal item_list HTML.
     $this->getSession()->executeScript(<<<JS
       window.postMessage({
         type: 'IntegrationReportHandler',
@@ -163,7 +151,6 @@ class IntegrationReportXssJsTest extends IntegrationReportJsTestBase {
 
     $message_html = $this->getSession()->evaluateScript('document.querySelector("[data-status-result=IntegrationReportExample1] .status-report-message").innerHTML');
 
-    // Verify safe HTML structure is preserved.
     $this->assertStringContainsString('<ul>', $message_html, 'ul tag preserved.');
     $this->assertStringContainsString('<li>', $message_html, 'li tag preserved.');
     $this->assertStringContainsString('<strong>', $message_html, 'strong tag preserved.');
@@ -184,7 +171,6 @@ class IntegrationReportXssJsTest extends IntegrationReportJsTestBase {
 
     $this->assertJsCondition('typeof Drupal.IntegrationReport !== "undefined"');
 
-    // Send HTML with event handlers on allowed tags.
     $this->getSession()->executeScript(<<<JS
       window.postMessage({
         type: 'IntegrationReportHandler',
@@ -197,11 +183,9 @@ class IntegrationReportXssJsTest extends IntegrationReportJsTestBase {
 
     $this->assertJsCondition('document.querySelector("[data-status-result=IntegrationReportExample2]").classList.contains("status-report-complete")', 5000);
 
-    // Verify event handlers did not execute.
     $xss_event = $this->getSession()->evaluateScript('window.xssEvent === true');
     $this->assertFalse($xss_event, 'Event handler XSS did not execute.');
 
-    // Verify event handler attributes were stripped but tags preserved.
     $message_html = $this->getSession()->evaluateScript('document.querySelector("[data-status-result=IntegrationReportExample2] .status-report-message").innerHTML');
     $this->assertStringNotContainsString('onmouseover', $message_html, 'onmouseover attribute stripped.');
     $this->assertStringNotContainsString('onclick', $message_html, 'onclick attribute stripped.');

@@ -134,7 +134,6 @@
               child.removeAttribute('href');
             }
 
-            // Recurse into children.
             clean(child);
           }
         }
