@@ -59,6 +59,8 @@ class IntegrationReportManagerTest extends UnitTestCase {
 
   /**
    * Test that findReport matches the short class name exactly.
+   *
+   * @dataProvider dataProviderFindReportExactMatch
    */
   #[DataProvider('dataProviderFindReportExactMatch')]
   public function testFindReportExactMatch(string $class, ?string $expected): void {
