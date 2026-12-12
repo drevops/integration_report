@@ -34,10 +34,10 @@ interface IntegrationReportManagerInterface {
    * Find report by the short class name.
    *
    * @param string $class
-   *   Short class name.
+   *   Short class name, matched exactly and case-sensitively.
    *
    * @return \Drupal\integration_report\IntegrationReportInterface|null
-   *   Found report object.
+   *   The first report in priority order with this short class name, or NULL.
    *
    * @throws \ReflectionException
    */

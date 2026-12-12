@@ -42,7 +42,7 @@ abstract class IntegrationReportBase implements IntegrationReportInterface {
   /**
    * Whether to use the callback in the report, set by info().
    */
-  protected bool $useCallback = FALSE;
+  protected bool $useCallback = TRUE;
 
   /**
    * Whether the status callback needs to be performed over https.
@@ -66,10 +66,6 @@ abstract class IntegrationReportBase implements IntegrationReportInterface {
     $this->renderer = $renderer;
 
     $info = $this->info();
-
-    if ($info === []) {
-      return;
-    }
 
     $this->name = $info['name'] ?? '';
     $this->description = $info['description'] ?? '';
@@ -205,9 +201,11 @@ abstract class IntegrationReportBase implements IntegrationReportInterface {
   public function callback(): array {
     return [
       'success' => FALSE,
-      'messages' => $this->t('Specify a callback for status %class or use the "no_callback" flag in status info.', [
-        '%class' => static::getShortClassName($this),
-      ]),
+      'messages' => [
+        $this->t('Specify a callback for status %class or set "use_callback" to FALSE in status info.', [
+          '%class' => static::getShortClassName($this),
+        ]),
+      ],
     ];
   }
 

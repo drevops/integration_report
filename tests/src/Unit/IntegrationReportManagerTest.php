@@ -4,7 +4,11 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\integration_report\Unit;
 
+use Drupal\Core\Render\RendererInterface;
+use Drupal\Core\StringTranslation\TranslationInterface;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
+use Drupal\integration_report\IntegrationReportBase;
 use Drupal\integration_report\IntegrationReportInterface;
 use Drupal\integration_report\IntegrationReportManager;
 use Drupal\Tests\UnitTestCase;
@@ -54,6 +58,43 @@ class IntegrationReportManagerTest extends UnitTestCase {
   }
 
   /**
+   * Test that findReport matches the short class name exactly.
+   *
+   * @dataProvider dataProviderFindReportExactMatch
+   */
+  #[DataProvider('dataProviderFindReportExactMatch')]
+  public function testFindReportExactMatch(string $class, ?string $expected): void {
+    $translation = $this->createMock(TranslationInterface::class);
+    $renderer = $this->createMock(RendererInterface::class);
+    $reports = [
+      'ApiReportLegacy' => new ApiReportLegacy($translation, $renderer),
+      'ApiReport' => new ApiReport($translation, $renderer),
+    ];
+
+    $manager = new IntegrationReportManager();
+    $manager->addReport($reports['ApiReportLegacy'], 10);
+    $manager->addReport($reports['ApiReport']);
+
+    $found = $manager->findReport($class);
+
+    $this->assertSame($expected === NULL ? NULL : $reports[$expected], $found);
+  }
+
+  /**
+   * Data provider for testFindReportExactMatch().
+   */
+  public static function dataProviderFindReportExactMatch(): array {
+    return [
+      'exact name of the lower-priority report' => ['ApiReport', 'ApiReport'],
+      'exact name of the higher-priority report' => ['ApiReportLegacy', 'ApiReportLegacy'],
+      'prefix of both names' => ['Api', NULL],
+      'suffix of a name' => ['Legacy', NULL],
+      'different case' => ['apireport', NULL],
+      'empty string' => ['', NULL],
+    ];
+  }
+
+  /**
    * Test that getReports returns an empty array when no reports are added.
    */
   public function testGetReportsEmpty(): void {
@@ -89,3 +130,13 @@ class IntegrationReportManagerTest extends UnitTestCase {
   }
 
 }
+
+/**
+ * A report whose short class name is a prefix of ApiReportLegacy.
+ */
+class ApiReport extends IntegrationReportBase {}
+
+/**
+ * A report whose short class name contains ApiReport.
+ */
+class ApiReportLegacy extends IntegrationReportBase {}

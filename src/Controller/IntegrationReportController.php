@@ -19,8 +19,6 @@ use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Controller for integration report.
- *
- * @package Drupal\dblog\Controller
  */
 class IntegrationReportController extends ControllerBase {
 
@@ -54,10 +52,10 @@ class IntegrationReportController extends ControllerBase {
   }
 
   /**
-   * Displays a listing of database log messages.
+   * Builds the integration report table.
    *
-   * Messages are truncated at 56 chars.
-   * Full-length messages can be viewed on the message details page.
+   * Each accessible report gets a row. A report that uses a callback also
+   * gets an iframe below the table, which loads jsCallback() for the report.
    *
    * @return array<mixed>
    *   A render array as expected by
@@ -162,7 +160,9 @@ class IntegrationReportController extends ControllerBase {
   }
 
   /**
-   * Callback triggered by JavaScript from the iFrame.
+   * Returns the callback page that a report's iframe loads.
+   *
+   * The page runs a script that posts the report result to the parent window.
    *
    * @param string $report_class
    *   The report class short name.

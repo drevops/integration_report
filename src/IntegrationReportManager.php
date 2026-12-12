@@ -41,7 +41,7 @@ class IntegrationReportManager implements IntegrationReportManagerInterface {
    */
   public function findReport(string $class): ?IntegrationReportInterface {
     foreach ($this->getReports() as $report) {
-      if (str_contains(static::getShortClassName($report), $class)) {
+      if (static::getShortClassName($report) === $class) {
         return $report;
       }
     }

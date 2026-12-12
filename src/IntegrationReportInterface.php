@@ -29,10 +29,13 @@ interface IntegrationReportInterface {
   public function callback(): array;
 
   /**
-   * Info callback for injecting markup into status table suffix.
+   * Returns the report settings.
+   *
+   * The constructor reads these settings into the report properties.
    *
    * @return array<mixed>
-   *   Info.
+   *   The settings, keyed by 'name', 'description', 'js', 'use_callback',
+   *   'secure_callback' and 'access'. Missing keys take their defaults.
    *
    * @see integration_report.api.php
    */
