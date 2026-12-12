@@ -72,25 +72,33 @@ class IntegrationReportXssJsTest extends IntegrationReportJsTestBase {
 
     $this->assertJsCondition('typeof Drupal.IntegrationReport !== "undefined"');
 
-    // Inject a cross-origin iframe that sends a postMessage.
-    // Since browsers enforce same-origin on postMessage e.origin, we simulate
-    // the origin check by temporarily overriding the handler to test the guard.
+    // dispatchEvent() runs the listener at once with a forged origin, and
+    // postMessage() delivers later, so the same-origin marker arrives after
+    // the forged message was handled.
     $this->getSession()->executeScript(<<<JS
-      window.__originTestPassed = false;
-      // Send a message and check that the handler processes same-origin.
+      window.dispatchEvent(new MessageEvent('message', {
+        origin: 'https://attacker.example',
+        data: {
+          type: 'IntegrationReportHandler',
+          success: true,
+          class: 'IntegrationReportExample1',
+          message: 'cross-origin-marker',
+          time: 50
+        }
+      }));
       window.postMessage({
         type: 'IntegrationReportHandler',
         success: true,
         class: 'IntegrationReportExample1',
-        message: 'origin-test-marker',
+        message: 'same-origin-marker',
         time: 50
       }, window.location.origin);
     JS);
 
-    $this->assertJsCondition('document.querySelector("[data-status-result=IntegrationReportExample1]").classList.contains("status-report-complete")', 5000);
+    $this->assertJsCondition('document.querySelector("[data-status-result=IntegrationReportExample1] .status-report-message").textContent.includes("same-origin-marker")', 5000);
 
     $response = $this->getSession()->evaluateScript('document.querySelector("[data-status-result=IntegrationReportExample1] .status-report-message").textContent');
-    $this->assertStringContainsString('origin-test-marker', $response, 'Same-origin postMessage was accepted.');
+    $this->assertStringNotContainsString('cross-origin-marker', $response, 'Cross-origin message was rejected.');
   }
 
   /**

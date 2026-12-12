@@ -40,8 +40,9 @@ class MyModuleExampleIntegrationReport extends IntegrationReportBase {
    *       The description of the status being checked.
    *   - 'js' (string, optional)
    *       A javascript helper file to include on the status page.
-   *   - 'secure_callback' (bool, optional - default: FALSE)
+   *   - 'secure_callback' (bool|null, optional - default: NULL)
    *       Whether the status callback needs to be performed over https.
+   *       NULL uses the protocol of the status page.
    *   - 'use_callback' (bool, optional - default: TRUE)
    *       Whether to use the standard iFrame callback method.
    *   - 'access' (bool, optional - default: TRUE)

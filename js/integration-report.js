@@ -10,7 +10,8 @@
    * Integration Report helpers.
    */
   Drupal.IntegrationReport = Drupal.IntegrationReport || {
-    // Responses after this threshold are considered failed.
+    // A passing response that takes this many milliseconds or more stays in
+    // the 'warning' state.
     FAILURE_THRESHOLD: 10000,
 
     // Tags allowed through sanitization.
@@ -210,7 +211,8 @@
   /**
    * Respond to postMessages on the page.
    *
-   * Only fire statusReceived if the message is of the 'IntegrationReport' type.
+   * Fire statusReceived only for same-origin messages of the
+   * 'IntegrationReportHandler' type.
    */
   window.addEventListener(
     'message',
