@@ -126,9 +126,12 @@ class IntegrationReportTest extends UnitTestCase {
     $this->assertArrayHasKey('success', $result);
     $this->assertArrayHasKey('messages', $result);
     $this->assertFalse($result['success']);
-    $this->assertInstanceOf(TranslatableMarkup::class, $result['messages']);
-    $this->assertStringContainsString('Specify a callback', (string) $result['messages']);
-    $this->assertStringContainsString('TestIntegrationReportDefaults', (string) $result['messages']);
+    $this->assertIsArray($result['messages']);
+    $this->assertCount(1, $result['messages']);
+    $this->assertInstanceOf(TranslatableMarkup::class, $result['messages'][0]);
+    $this->assertStringContainsString('Specify a callback', (string) $result['messages'][0]);
+    $this->assertStringContainsString('TestIntegrationReportDefaults', (string) $result['messages'][0]);
+    $this->assertStringContainsString('"use_callback" to FALSE', (string) $result['messages'][0]);
   }
 
   /**
@@ -150,7 +153,7 @@ class IntegrationReportTest extends UnitTestCase {
   }
 
   /**
-   * Test that an empty info array keeps the initial property values.
+   * Test that an empty info array applies the documented defaults.
    */
   public function testEmptyInfo(): void {
     $translation = $this->createMock(TranslationInterface::class);
@@ -161,7 +164,7 @@ class IntegrationReportTest extends UnitTestCase {
     $this->assertSame('', $report->getDescription());
     $this->assertNull($report->getJs());
     $this->assertNull($report->isSecureCallback());
-    $this->assertFalse($report->isUseCallback());
+    $this->assertTrue($report->isUseCallback());
     $this->assertTrue($report->access());
   }
 
