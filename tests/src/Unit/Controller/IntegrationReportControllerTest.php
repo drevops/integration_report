@@ -110,6 +110,8 @@ class IntegrationReportControllerTest extends UnitTestCase {
 
   /**
    * Test that jsCallback escapes the class name it reflects in the response.
+   *
+   * @dataProvider dataProviderJsCallbackEscapesClassName
    */
   #[DataProvider('dataProviderJsCallbackEscapesClassName')]
   public function testJsCallbackEscapesClassName(string $report_class, string $expected, string $unexpected): void {
