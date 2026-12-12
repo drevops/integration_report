@@ -16,6 +16,8 @@ use Drupal\integration_report\IntegrationReportManagerInterface;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
  * Controller for integration report.
@@ -163,6 +165,9 @@ class IntegrationReportController extends ControllerBase {
    * Returns the callback page that a report's iframe loads.
    *
    * The page runs a script that posts the report result to the parent window.
+   * Only reports that the overview frames are served: a report whose access()
+   * is FALSE is denied, and a report that does not use the callback is not
+   * found.
    *
    * @param string $report_class
    *   The report class short name.
@@ -171,18 +176,28 @@ class IntegrationReportController extends ControllerBase {
    *
    * @return \Symfony\Component\HttpFoundation\Response
    *   The response object.
+   *
+   * @throws \Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException
+   *   When the report access() returns FALSE.
+   * @throws \Symfony\Component\HttpKernel\Exception\NotFoundHttpException
+   *   When the report does not use the callback.
    */
   public function jsCallback(string $report_class, Request $request): Response {
-    $class = Html::escape($report_class);
-
-    $report = $this->reportManager->findReport($class);
+    $report = $this->reportManager->findReport($report_class);
     $headers = ['Cache-Control' => 'no-cache', 'Pragma' => 'no-cache', 'Expires' => '-1'];
 
     if (!$report instanceof IntegrationReportInterface) {
-      $warning = sprintf('Unable to instantiate status class %s in JS callback.', $report_class);
-      $this->getLogger('integration_report')->warning($warning);
+      $this->getLogger('integration_report')->warning('Unable to instantiate status class @class in JS callback.', ['@class' => $report_class]);
 
-      return new Response($warning, 400, $headers);
+      return new Response(sprintf('Unable to instantiate status class %s in JS callback.', Html::escape($report_class)), 400, $headers);
+    }
+
+    if (!$report->access()) {
+      throw new AccessDeniedHttpException();
+    }
+
+    if (!$report->isUseCallback()) {
+      throw new NotFoundHttpException();
     }
 
     return new Response($report->menuCallback(), 200, $headers);

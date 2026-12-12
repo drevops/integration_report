@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\integration_report\Unit\Controller;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use Drupal\Core\Logger\LoggerChannelFactoryInterface;
 use Drupal\Core\Path\PathValidatorInterface;
@@ -20,6 +21,8 @@ use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
  * Tests for the IntegrationReportController jsCallback and create factory.
@@ -66,6 +69,8 @@ class IntegrationReportControllerTest extends UnitTestCase {
    */
   public function testJsCallbackSuccess(): void {
     $report = $this->createMock(IntegrationReportInterface::class);
+    $report->method('access')->willReturn(TRUE);
+    $report->method('isUseCallback')->willReturn(TRUE);
     $report->method('menuCallback')->willReturn('<html>payload</html>');
 
     $manager = $this->createMock(IntegrationReportManagerInterface::class);
@@ -93,7 +98,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
 
     $this->logger->expects($this->once())
       ->method('warning')
-      ->with($this->stringContains('Unable to instantiate status class Missing'));
+      ->with('Unable to instantiate status class @class in JS callback.', ['@class' => 'Missing']);
 
     $controller = new IntegrationReportController($manager, $this->createMock(RendererInterface::class));
     $response = $controller->jsCallback('Missing', Request::create('/'));
@@ -104,20 +109,71 @@ class IntegrationReportControllerTest extends UnitTestCase {
   }
 
   /**
-   * Test that jsCallback sanitises the class name before lookup.
+   * Test that jsCallback escapes the class name it reflects in the response.
    */
-  public function testJsCallbackEscapesClassName(): void {
+  #[DataProvider('dataProviderJsCallbackEscapesClassName')]
+  public function testJsCallbackEscapesClassName(string $report_class, string $expected, string $unexpected): void {
     $manager = $this->createMock(IntegrationReportManagerInterface::class);
-    $manager->expects($this->once())
-      ->method('findReport')
-      ->with($this->logicalAnd(
-        $this->logicalNot($this->stringContains('<script>')),
-        $this->logicalNot($this->stringContains('</script>')),
-      ))
-      ->willReturn(NULL);
+    $manager->expects($this->once())->method('findReport')->with($report_class)->willReturn(NULL);
+
+    $this->logger->expects($this->once())->method('warning')->with($this->anything(), ['@class' => $report_class]);
 
     $controller = new IntegrationReportController($manager, $this->createMock(RendererInterface::class));
-    $controller->jsCallback('<script>evil</script>', Request::create('/'));
+    $response = $controller->jsCallback($report_class, Request::create('/'));
+
+    $this->assertSame(400, $response->getStatusCode());
+    $this->assertStringContainsString($expected, (string) $response->getContent());
+    $this->assertStringNotContainsString($unexpected, (string) $response->getContent());
+  }
+
+  /**
+   * Data provider for testJsCallbackEscapesClassName().
+   *
+   * @return array<string, array<int, string>>
+   *   Class name, escaped fragment expected and raw fragment rejected.
+   */
+  public static function dataProviderJsCallbackEscapesClassName(): array {
+    return [
+      'script tag' => ['<script>evil</script>', '&lt;script&gt;evil&lt;/script&gt;', '<script>'],
+      'event handler' => ['<img src=x onerror=alert(1)>', '&lt;img src=x onerror=alert(1)&gt;', '<img'],
+      'attribute quote' => ['"onmouseover="alert(1)', '&quot;onmouseover=&quot;alert(1)', '"onmouseover'],
+    ];
+  }
+
+  /**
+   * Test that jsCallback denies a report whose access() returns FALSE.
+   */
+  public function testJsCallbackDeniesInaccessibleReport(): void {
+    $report = $this->createMock(IntegrationReportInterface::class);
+    $report->method('access')->willReturn(FALSE);
+    $report->method('isUseCallback')->willReturn(TRUE);
+    $report->expects($this->never())->method('menuCallback');
+
+    $manager = $this->createMock(IntegrationReportManagerInterface::class);
+    $manager->method('findReport')->willReturn($report);
+
+    $controller = new IntegrationReportController($manager, $this->createMock(RendererInterface::class));
+
+    $this->expectException(AccessDeniedHttpException::class);
+    $controller->jsCallback('Denied', Request::create('/'));
+  }
+
+  /**
+   * Test that jsCallback refuses a report that does not use the callback.
+   */
+  public function testJsCallbackRejectsReportWithoutCallback(): void {
+    $report = $this->createMock(IntegrationReportInterface::class);
+    $report->method('access')->willReturn(TRUE);
+    $report->method('isUseCallback')->willReturn(FALSE);
+    $report->expects($this->never())->method('menuCallback');
+
+    $manager = $this->createMock(IntegrationReportManagerInterface::class);
+    $manager->method('findReport')->willReturn($report);
+
+    $controller = new IntegrationReportController($manager, $this->createMock(RendererInterface::class));
+
+    $this->expectException(NotFoundHttpException::class);
+    $controller->jsCallback('NoCallback', Request::create('/'));
   }
 
   /**

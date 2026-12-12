@@ -57,4 +57,18 @@ class IntegrationReportTest extends BrowserTestBase {
     $this->assertSession()->statusCodeEquals(200);
   }
 
+  /**
+   * Test that the JS callback does not reflect an unknown class name as markup.
+   */
+  public function testJsCallbackUnknownClassIsEscaped(): void {
+    $account = $this->drupalCreateUser(['access integration report']);
+    $this->assertNotEmpty($account);
+    $this->drupalLogin($account);
+
+    $this->drupalGet('admin/reports/integrations/<img src=x onerror=alert(1)>');
+    $this->assertSession()->statusCodeEquals(400);
+    $this->assertSession()->responseNotContains('<img src=x onerror=alert(1)>');
+    $this->assertSession()->responseContains('&lt;img src=x onerror=alert(1)&gt;');
+  }
+
 }

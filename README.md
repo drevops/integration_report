@@ -125,9 +125,9 @@ The array that `info()` returns takes the following keys:
 | `name` | Empty | The name in the report's row. |
 | `description` | Empty | The text under the name. |
 | `js` | None | The URL of a JavaScript file that the page loads. |
-| `use_callback` | `TRUE` | If `TRUE`, the row gets an `<iframe>` whose URL runs `callback()`. If `FALSE`, nothing runs `callback()` and the row keeps showing **Loading...**. |
+| `use_callback` | `TRUE` | If `TRUE`, the row gets an `<iframe>` whose URL runs `callback()`. If `FALSE`, the callback URL returns 404 and the row keeps showing **Loading...**. |
 | `secure_callback` | `NULL` | If `TRUE`, the `<iframe>` URL uses HTTPS. If `FALSE`, it uses HTTP. If `NULL`, it uses the protocol of the report page. |
-| `access` | `TRUE` | If `FALSE`, the page leaves the report out. |
+| `access` | `TRUE` | If `FALSE`, the page leaves the report out and the callback URL returns 403. |
 
 ### Report results
 
