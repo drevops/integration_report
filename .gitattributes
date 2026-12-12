@@ -12,6 +12,7 @@ CLAUDE.md          export-ignore
 .gitignore         export-ignore
 .prettierignore    export-ignore
 .prettierrc.json   export-ignore
+.npmrc             export-ignore
 .skip_npm_build    export-ignore
 .stylelintrc.js    export-ignore
 .twig-cs-fixer.php export-ignore
