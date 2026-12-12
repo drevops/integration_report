@@ -18,8 +18,6 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Class IntegrationReportController.
- *
  * Controller for integration report.
  *
  * @package Drupal\dblog\Controller
@@ -86,21 +84,17 @@ class IntegrationReportController extends ControllerBase {
       ],
     ];
 
-    $reports = $this->reportManager->getReports();
-
-    foreach ($reports as $report) {
+    foreach ($this->reportManager->getReports() as $report) {
       $class_name = static::getShortClassName($report);
 
-      // Skip processing reports which aren't available for executing.
       if (!$report->access()) {
         continue;
       }
 
-      // Attach the JavaScript file defined by the report class as an inline
-      // javascript at the end of the table between Drupal settings and
-      // library scripts and the footer of the page.
+      // The report script goes in the table suffix, between the Drupal
+      // settings and library scripts and the page footer.
       if ($report->getJs()) {
-        $inline_js = [
+        $script = [
           '#type' => 'html_tag',
           '#tag' => 'script',
           '#value' => '',
@@ -109,10 +103,10 @@ class IntegrationReportController extends ControllerBase {
             'src' => $report->getJs(),
           ],
         ];
-        $table['#suffix'] .= static::render($inline_js);
+        $table['#suffix'] .= static::render($script);
       }
 
-      // Attach any JavaScript firing callbacks in iFrames underneath the table.
+      // Each callback runs in an iframe below the table.
       if ($report->isUseCallback()) {
         $url_attributes = [
           'absolute' => TRUE,
@@ -126,17 +120,14 @@ class IntegrationReportController extends ControllerBase {
         ]);
       }
 
-      // Any hooks or additional page markup required by the report for the
-      // status page get invoked here and added underneath the table.
       $output = $report->statusPage();
+
       if ($output) {
         $table['#suffix'] .= $output;
       }
 
-      // Convert suffix to the proper markup.
       $table['#suffix'] = new FormattableMarkup((string) $table['#suffix'], []);
 
-      // Add the table row for the report.
       $table['#rows'][] = [
         'data' => [
           // Column 1: Throbber.
@@ -158,15 +149,15 @@ class IntegrationReportController extends ControllerBase {
             'class' => ['status-report-response'],
           ],
         ],
-        // Add the class name for the handler in the data-status-result
-        // attribute for the row for referencing by JavaScript.
+        // The JavaScript handler finds the row by this attribute.
         'data-status-result' => $class_name,
-        // By default, all status rows start their life in amber mode.
+        // Every row starts in the amber 'warning' state.
         'class' => [
           'warning',
         ],
       ];
     }
+
     return $table;
   }
 
@@ -182,24 +173,19 @@ class IntegrationReportController extends ControllerBase {
    *   The response object.
    */
   public function jsCallback(string $report_class, Request $request): Response {
-    // Sanitise class name.
     $class = Html::escape($report_class);
 
     $report = $this->reportManager->findReport($class);
-    $headers = [];
-    $headers['Cache-Control'] = 'no-cache';
-    $headers['Pragma'] = 'no-cache';
-    $headers['Expires'] = '-1';
-    if ($report instanceof IntegrationReportInterface) {
-      $result = $report->menuCallback();
+    $headers = ['Cache-Control' => 'no-cache', 'Pragma' => 'no-cache', 'Expires' => '-1'];
 
-      return new Response($result, 200, $headers);
+    if (!$report instanceof IntegrationReportInterface) {
+      $warning = sprintf('Unable to instantiate status class %s in JS callback.', $report_class);
+      $this->getLogger('integration_report')->warning($warning);
+
+      return new Response($warning, 400, $headers);
     }
 
-    $warning = sprintf('Unable to instantiate status class %s in JS callback.', $report_class);
-    $this->getLogger('integration_report')->warning($warning);
-
-    return new Response($warning, 400, $headers);
+    return new Response($report->menuCallback(), 200, $headers);
   }
 
 }

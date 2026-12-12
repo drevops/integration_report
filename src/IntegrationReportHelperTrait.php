@@ -8,8 +8,6 @@ use Drupal\Component\Render\MarkupInterface;
 use Drupal\Core\Render\RendererInterface;
 
 /**
- * Trait IntegrationReportHelperTrait.
- *
  * Utilities for the integration report.
  *
  * @package Drupal\integration_report

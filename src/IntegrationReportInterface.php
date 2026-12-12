@@ -39,12 +39,10 @@ interface IntegrationReportInterface {
   public function info(): array;
 
   /**
-   * Retrieve a JavaScript parent post message script for a given status class.
+   * Returns a script that posts the report status to the parent window.
    *
-   * JavaScript is printed inside an iFrame that is loaded on the status
-   * page.
-   * After the iFrame has loaded, the post message script is executed to the
-   * parent window and the status is interpreted by the status table.
+   * The status page loads the script in an iframe. The script posts the
+   * status to the parent window, and the status table interprets it.
    *
    * @return string
    *   JavaScript markup that performs a postMessage to the parent window.
