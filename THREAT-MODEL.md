@@ -15,7 +15,7 @@
 - P4 Authenticated user without the permission. Controls: requests to `/admin/reports/integrations` and `/admin/reports/integrations/{report_class}`. Trusted for: nothing on the module's routes.
 - P5 Report viewer: a user with `access integration report`, which is `restrict access: TRUE` and which `README.md` says to grant only to trusted roles. Controls: the `{report_class}` path segment, and which callbacks run and when. Trusted for: seeing every report whose `access()` is TRUE and running its callback.
 - P6 Upstream publisher: the publisher of `drevops/eddy-tooling`, the authors of the GitHub Actions in `.github/workflows/`, the Composer packages that the build resolves without a lock file, the npm packages in the tooling's `package-lock.json`, the `selenium/standalone-chromium` image and sqlite.org. Controls: the code that CI and deploy run. The `drevops/eddy-tooling` release that `~1.4.0` in `scripts/.eddy-tooling-version` allows supplies the PHPCS, PHPStan, Rector, Twig CS Fixer, ESLint, Stylelint, Jest and PHPUnit configuration and the npm `package.json` and lock file, since the project root commits none of them, and its `eddy-deploy` runs with the deploy SSH key. Trusted for: the content of the CI lint, test and deploy jobs; the `drevops/eddy-tooling` publisher is a trust root for all 3.
-- P7 Report author: the developer who writes a report class (assumed: the site's own developers). Controls: `info()` (`name`, `description`, `js`, `use_callback`, `secure_callback`, `access`), the `callback()` result and `statusPage()` markup. Trusted for: markup and script on the report page, since `statusPage()` output and the `js` URL go into the page unescaped.
+- P7 Report author: the developer who writes a report class (assumed: the site's own developers). Controls: `info()` (`name`, `description`, `js`, `use_callback`, `secure_callback`, `access`), the `callback()` result and `statusPage()` markup. Trusted for: markup and script on the report page, since `statusPage()` output goes into the page unescaped and the `js` URL loads a script of the author's choosing.
 - P8 Site administrator. Controls: which modules are enabled, which roles hold the permission, and the site's security settings. Trusted for: everything on the site.
 - P9 Maintainer: a user with the maintain or admin role on the GitHub repository. Controls: pushes to `2.x`, version tags, repository secrets and variables, and approval of the `release` environment. Only these roles create a tag (assumed: the `tags` ruleset that `CONTRIBUTING.md` lists is applied). Trusted for: releasing code to the Drupal.org repository.
 
@@ -38,11 +38,12 @@
 
 ## Validation
 - V1 A finding names the principal that controls the input, the input, and each step from the entry point to the sink with file and symbol. (assumed)
-- V2 A browser-side finding shows the payload executing or reaching the DOM of `/admin/reports/integrations` for a user who holds only `access integration report`, as `tests/src/FunctionalJavascript/IntegrationReportXssJsTest.php` does for postMessage payloads. (assumed)
+- V2 A browser-side injection finding shows the payload executing or reaching the DOM of `/admin/reports/integrations` for a user who holds only `access integration report`, as `tests/src/FunctionalJavascript/IntegrationReportXssJsTest.php` does for postMessage payloads. (assumed)
 - V3 A finding through `statusPage()` output or the `js` URL shows how data from P1 or P2 reaches that output, since P7 writes it. (assumed)
 - V4 A CI or deploy finding names the event that triggers the workflow, who can cause that event, the job's `permissions`, and the secret or token that the step reaches. (assumed)
 - V5 Check route access and the reflected class name with `ahoy test-functional` (`tests/src/Functional/IntegrationReportTest.php`) and `ahoy test-unit` (`tests/src/Unit/Controller/IntegrationReportControllerTest.php`).
 - V6 Check the message handler and the sanitizer with `ahoy test-javascript` (`js/integration-report.test.js`) and `ahoy test-functional-javascript`. Build the site first with `ahoy build`.
+- V7 A cross-site or framing finding (W6) names the attacking page, the viewer's session that it relies on, and the callback request or framed report page that it reaches, with the cookie or header setting that lets the request through. (assumed)
 
 ## Surfaces
 ### S1 Report routes
@@ -67,7 +68,7 @@
   - I8 The callback page posts the result with the target origin `window.location.origin`. Enforced: `src/IntegrationReportBase.php` `menuCallback()`.
   - I9 The report manager collects only services tagged `integration_report` that implement `IntegrationReportInterface`. Enforced: `integration_report.services.yml` `service_collector`, `src/IntegrationReportManager.php` `addReport()`.
   - I10 The example reports put only their fixed URL into `messages`, never response text. Enforced: `modules/integration_report_example/src/IntegrationReportExample1.php` `callback()`, `modules/integration_report_example/src/IntegrationReportExample2.php` `callback()`.
-- sinks: the inline `<script>` of the callback page; `statusPage()` output and the `js` `<script src>` in the overview `#suffix`, which are not escaped.
+- sinks: the inline `<script>` of the callback page; `statusPage()` output in the overview `#suffix`, which is not escaped; the `js` `<script src>` in the overview `#suffix`, whose attribute Drupal escapes through `#attributes` but whose URL loads any script that P7 names.
 
 ### S3 Report page script
 - paths: `js/integration-report.js`, `integration_report.libraries.yml`, `css/**`
