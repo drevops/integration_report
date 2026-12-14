@@ -120,8 +120,8 @@ abstract class IntegrationReportBase implements IntegrationReportInterface {
   /**
    * {@inheritDoc}
    */
-  public function setSecureCallback(?bool $secureCallback = NULL): void {
-    $this->secureCallback = $secureCallback;
+  public function setSecureCallback(?bool $secure_callback = NULL): void {
+    $this->secureCallback = $secure_callback;
   }
 
   /**
@@ -134,8 +134,8 @@ abstract class IntegrationReportBase implements IntegrationReportInterface {
   /**
    * {@inheritDoc}
    */
-  public function setUseCallback(bool $useCallback): void {
-    $this->useCallback = $useCallback;
+  public function setUseCallback(bool $use_callback): void {
+    $this->useCallback = $use_callback;
   }
 
   /**
