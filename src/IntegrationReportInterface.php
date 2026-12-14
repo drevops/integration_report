@@ -85,7 +85,7 @@ interface IntegrationReportInterface {
   /**
    * Set useCallback.
    */
-  public function setUseCallback(bool $useCallback): void;
+  public function setUseCallback(bool $use_callback): void;
 
   /**
    * Get useCallback.
@@ -95,7 +95,7 @@ interface IntegrationReportInterface {
   /**
    * Set SecureCallback.
    */
-  public function setSecureCallback(?bool $secureCallback = NULL): void;
+  public function setSecureCallback(?bool $secure_callback = NULL): void;
 
   /**
    * Get SecureCallback.
