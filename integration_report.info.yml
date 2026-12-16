@@ -2,4 +2,4 @@ name: Integration Report
 description: Report on availability status of 3rd-party endpoints.
 type: module
 package: Other
-core_version_requirement: ^10 || ^11 || ^12
+core_version_requirement: ^11.4 || ^12
