@@ -89,7 +89,7 @@
   - I15 The `lint` and `test` jobs get `contents: read` and nothing else. Enforced: `.github/workflows/test.yml` `jobs.lint.permissions`, `jobs.test.permissions`.
   - I16 The npm cache is on only for `push` runs, so a pull request run neither restores nor saves it. Enforced: `.github/workflows/test.yml` `Setup Node.js` `cache`.
   - I17 The sqlite source tarball is checked against a fixed SHA-256 before it builds. Enforced: `.github/workflows/test.yml` `Upgrade sqlite3`.
-  - I18 The tooling installs npm packages with `npm ci --ignore-scripts`. Enforced: `vendor/drevops/eddy-tooling/src/eddy-assemble` (the installed package, not committed).
+  - I18 The tooling installs npm packages with `npm ci --ignore-scripts`, and its own `.npmrc` sets `ignore-scripts=true`. Enforced: `vendor/drevops/eddy-tooling/src/eddy-assemble`, `vendor/drevops/eddy-tooling/assets/.npmrc` (the installed package, not committed).
   - I19 `assign-author.yml` runs only for pull requests from this repository. Enforced: `.github/workflows/assign-author.yml` `jobs.assign-author.if`.
 - sinks: `run:` steps and `vendor/bin/*` commands, `actions/cache`, the Codecov upload with `CODECOV_TOKEN`, release-drafter with `contents: write`.
 
@@ -99,7 +99,7 @@
 - input: the `workflow_run` event of `Test` (`head_branch`, `head_sha`, `event`, `head_repository`); the branches and tags that P9 pushes; `eddy-deploy` from `drevops/eddy-tooling`; the `DEPLOY_*` secrets and variables.
 - invariants:
   - I20 Deploy runs only when `Test` succeeded for a `push` event whose head repository is this repository. Enforced: `.github/workflows/deploy.yml` `jobs.deploy.if`.
-  - I21 A version tag deploys through the `release` environment; the default branch and the `.x` branches without a `-` deploy without it. Enforced: `.github/workflows/deploy.yml` `jobs.deploy.environment`. The `release` environment has required reviewers (assumed: `CONTRIBUTING.md` lists it as a setting that maintainers turn on).
+  - I21 A version tag deploys through the `release` environment; the default branch and the `.x` branches without a `-` deploy through `canary`, which has no required reviewers. A `workflow_run` job always runs on the default branch, so the branch policy of both environments passes every tested ref. The `environment` expression and the I22 tag checks alone decide between `canary` and `release`. Enforced: `.github/workflows/deploy.yml` `jobs.deploy.environment`. The `release` environment has required reviewers (assumed: `CONTRIBUTING.md` lists it as a setting that maintainers turn on).
   - I22 A tag deploys only when `git tag --points-at` the tested commit lists it, it matches `^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$`, and the commit is an ancestor of the default branch; only the tag is pushed. Enforced: `.github/workflows/deploy.yml` `Deploy to Remote`.
   - I23 A branch deploys only while the tested commit is still the branch tip, and runs of 1 branch deploy 1 at a time. Enforced: `.github/workflows/deploy.yml` `Deploy to Remote`, `jobs.deploy.concurrency`.
   - I24 The deploy job has `contents: read`, its checkout keeps no credentials, and the push checks pinned host keys with `StrictHostKeyChecking=yes`. Enforced: `.github/workflows/deploy.yml` `jobs.deploy.permissions`, `persist-credentials: false`; `vendor/drevops/eddy-tooling/src/eddy-deploy` (the installed package, not committed).
