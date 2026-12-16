@@ -5,7 +5,7 @@ This guide is for developers working on this extension. Follow it to build a loc
 ## Local development
 
 1. Install the following tools:
-   - PHP 8.3 or newer with SQLite support
+   - PHP 8.5 with SQLite support, or PHP 8.3 or 8.4 to build Drupal 11 only
    - Composer
    - Node.js 22.22.2 or later with npm, for the JavaScript tools that the build installs
    - [Ahoy](https://github.com/ahoy-cli/ahoy)
@@ -14,6 +14,12 @@ This guide is for developers working on this extension. Follow it to build a loc
 
    ```bash
    ahoy build
+   ```
+
+   The build targets Drupal 12, which needs PHP 8.5. On PHP 8.3 or 8.4, build Drupal 11 instead:
+
+   ```bash
+   DRUPAL_VERSION=11 ahoy build
    ```
 
    The build ends by printing the site URL and a one-time login link.
@@ -108,7 +114,7 @@ The start command resolves the port, `WEBSERVER_PORT`, in this order:
 2. **A `WEBSERVER_PORT` line in the `.env` file of the project root** - used as is. The start command leaves the line unchanged, so the `start`, `stop`, `provision`, `drush` and `login` commands all use the same port.
 3. **Neither** - the start command finds the first free port from 8000 to 8099 and writes it to `.env` as `WEBSERVER_PORT=NNNN`.
 
-To pick a new port, delete the `WEBSERVER_PORT` line from `.env` and run the start command again.
+To pick a new port, run the stop command while `.env` still names the old port. Then delete the `WEBSERVER_PORT` line from `.env` and run the start command again.
 
 The assemble, start and stop commands stop only the webserver that serves the `build/web` directory of this project. Another process on the port keeps running, such as the server of another project that recorded the same port. In that case, the start command fails and names the process. Stop that process, or set `WEBSERVER_PORT` in `.env` to a free port.
 
