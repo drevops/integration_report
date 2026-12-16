@@ -2,7 +2,7 @@
 <!-- threat-model-format: 1 -->
 
 ## System
-- Integration Report (`drupal/integration_report`) is a Drupal module for Drupal 10, 11 and 12 on PHP 8.3 or newer. Site owners install it with Composer and grant the restricted `access integration report` permission to the roles that use its page.
+- Integration Report (`drupal/integration_report`) is a Drupal module for Drupal 11.4 or newer and Drupal 12, on PHP 8.3 or newer. Site owners install it with Composer and grant the restricted `access integration report` permission to the roles that use its page.
 - Developers of a site write report classes that extend `IntegrationReportBase` and tag them `integration_report`. The module lists them on `/admin/reports/integrations` and runs each report's `callback()` in an iframe that posts the result back to the page. The module makes no 3rd-party call itself and has no configuration, forms or database tables.
 - The extension ships `src/`, `js/`, `css/`, the `*.yml` files, `integration_report.api.php` and the example module in `modules/integration_report_example`. `.gitattributes` keeps `tests/`, `scripts/`, `.github/` and the tooling configuration out of archives. `build/`, `vendor/` and `.logs/` are generated and git-ignored.
 - Sites run on the public internet with the report page behind Drupal login, 1 site per installation (assumed). Drupal core supplies session authentication and sends `X-Frame-Options: SAMEORIGIN` on the report page (assumed: core behavior, not in this repository). The example module is for demonstration and is not enabled on production sites (assumed).
