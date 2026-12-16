@@ -5,8 +5,6 @@
  * Run with `ahoy test-js` or `npm test` from the build/ directory.
  */
 
-/* eslint-disable no-undef, func-names, prefer-arrow-callback, global-require, import/extensions, import/no-unresolved */
-
 describe('Drupal.IntegrationReport', function () {
   beforeAll(function () {
     global.Drupal = {
