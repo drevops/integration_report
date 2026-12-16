@@ -11,6 +11,7 @@ use Drupal\Core\StringTranslation\TranslationInterface;
 use Drupal\Core\Url;
 use Drupal\integration_report\IntegrationReportBase;
 use GuzzleHttp\ClientInterface;
+use GuzzleHttp\Exception\GuzzleException;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -85,14 +86,28 @@ class IntegrationReportExample2 extends IntegrationReportBase {
    *   - 'messages' (array, required)
    *       A list of string messages to be added to the response information
    *       for the test.
-   *
-   * @throws \GuzzleHttp\Exception\GuzzleException
    */
   public function callback(): array {
     // A real report calls its own API client here and builds the result from
     // the response.
     $url = 'http://example.com';
-    $response = $this->client->request('GET', $url, ['headers' => ['Accept' => 'text/plain']]);
+
+    // An exception here leaves the report row on 'Loading...', so a request
+    // that fails returns a failure instead.
+    try {
+      $response = $this->client->request('GET', $url, ['headers' => ['Accept' => 'text/plain'], 'http_errors' => FALSE]);
+    }
+    catch (GuzzleException $exception) {
+      return [
+        'success' => FALSE,
+        'messages' => [
+          $this->t('@url could not be reached: @message', [
+            '@url' => $url,
+            '@message' => $exception->getMessage(),
+          ]),
+        ],
+      ];
+    }
 
     $messages = [];
 
