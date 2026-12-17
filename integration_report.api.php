@@ -154,9 +154,8 @@ class MyModuleExampleIntegrationReport extends IntegrationReportBase {
   /**
    * Add any extra markup to the footer of the status table.
    *
-   * Optional, not required for most status checks. The markup passes through
-   * Xss::filterAdmin(), which removes script and style elements, iframes and
-   * event attributes. Load a script with the 'js' setting of info() instead.
+   * Optional, not required for most status checks. Scripts go in the 'js'
+   * setting of info(), not in this markup.
    *
    * @return string
    *   Markup to be placed in the footer of the table.

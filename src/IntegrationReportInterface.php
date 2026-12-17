@@ -14,9 +14,7 @@ interface IntegrationReportInterface {
   /**
    * Returns markup to show below the status table.
    *
-   * The markup passes through \Drupal\Component\Utility\Xss::filterAdmin(),
-   * which removes script and style elements, iframes and event attributes.
-   * The 'js' setting of info() loads a script for the report.
+   * Scripts go in the 'js' setting of info(), not in this markup.
    *
    * @return string
    *   The markup, or an empty string for none.
