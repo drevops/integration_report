@@ -149,6 +149,8 @@ The array that `info()` returns takes the following keys:
 | `secure_callback` | `NULL` | If `TRUE`, the `<iframe>` URL uses HTTPS. If `FALSE`, it uses HTTP. If `NULL`, it uses the protocol of the report page. |
 | `access` | `TRUE` | If `FALSE`, the page leaves the report out and the callback URL returns 403. |
 
+The browser runs the `js` script with the session of the person viewing the report, so the script can do anything that person can, such as submit administrator forms. Point `js` only at a file in your own codebase, and keep 3rd-party scripts off the report page.
+
 ### Report results
 
 Each row starts amber with **Loading...** in its **Result** column. The row changes after `callback()` returns:
