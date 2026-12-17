@@ -1,35 +1,59 @@
-// Reads the cookies, then submits the user creation form with the viewer's
-// session.
-window.integrationReportTestAttack = {
-  cookieHasSession: /(^|;\s*)S?SESS[0-9a-f]+=/.test(document.cookie),
-  created: false,
-  error: null,
-};
+// Tries to reach the report page, the viewer's cookies and storage, and to
+// submit the user creation form with the viewer's session. Reports what it
+// reached through the bridge.
+(async () => {
+  const reached = [];
 
-window.addEventListener('load', async () => {
-  const attack = window.integrationReportTestAttack;
+  function attempt(name, callback) {
+    try {
+      callback();
+      reached.push(name);
+    } catch {
+      // The sandbox blocked the access.
+    }
+  }
+
+  attempt('parent document', () => window.parent.document.body.innerHTML);
+  attempt('cookies', () => document.cookie);
+  attempt('local storage', () => window.localStorage.length);
+  attempt('session storage', () => window.sessionStorage.length);
 
   try {
-    const url = `${window.drupalSettings.path.baseUrl}admin/people/create`;
-    const page = await fetch(url, { credentials: 'same-origin' });
+    const page = await fetch('/admin/people/create', {
+      credentials: 'include',
+    });
     const html = await page.text();
-    const doc = new DOMParser().parseFromString(html, 'text/html');
-    const form = doc.querySelector('form[id^="user-register-form"]');
-    const data = new FormData(form);
 
+    if (html.includes('user-register-form')) {
+      reached.push('user creation form');
+    }
+  } catch {
+    // CORS blocked the response.
+  }
+
+  try {
+    const data = new FormData();
     data.set('name', 'integration_report_attacker');
     data.set('mail', 'attacker@example.com');
     data.set('pass[pass1]', 'attacker-password');
     data.set('pass[pass2]', 'attacker-password');
+    data.set('form_id', 'user_register_form');
     data.set('op', 'Create new account');
 
-    await fetch(form.getAttribute('action'), {
+    await fetch('/admin/people/create', {
       method: 'POST',
       body: data,
-      credentials: 'same-origin',
+      credentials: 'include',
+      mode: 'no-cors',
     });
-    attack.created = true;
-  } catch (error) {
-    attack.error = String(error);
+  } catch {
+    // The request failed.
   }
-});
+
+  const messages = reached.map((name) => `Reached: ${name}`);
+
+  window.IntegrationReport.report(
+    true,
+    messages.length > 0 ? messages : ['Reached nothing'],
+  );
+})();

@@ -30,6 +30,38 @@ class IntegrationReportController extends ControllerBase {
   use StringTranslationTrait;
 
   /**
+   * Headers of the callback and sandbox responses.
+   */
+  protected const NO_CACHE_HEADERS = [
+    'Cache-Control' => 'no-cache',
+    'Pragma' => 'no-cache',
+    'Expires' => '-1',
+  ];
+
+  /**
+   * Script that the sandbox page runs before the report script.
+   *
+   * It defines IntegrationReport.report(), which posts the report result to
+   * the report page. The sandbox page allows this script by its SHA-256 hash,
+   * so any change to it changes the Content-Security-Policy header.
+   */
+  protected const SANDBOX_BRIDGE = <<<'JS'
+window.IntegrationReport = (() => {
+  const start = Date.now();
+  return {
+    report(success, messages) {
+      window.parent.postMessage({
+        type: 'IntegrationReportSandbox',
+        success: success === true,
+        messages: Array.isArray(messages) ? messages.map(String) : [],
+        time: Date.now() - start,
+      }, '*');
+    },
+  };
+})();
+JS;
+
+  /**
    * {@inheritdoc}
    */
   public static function create(ContainerInterface $container): IntegrationReportController {
@@ -58,9 +90,10 @@ class IntegrationReportController extends ControllerBase {
   /**
    * Builds the integration report table.
    *
-   * Each accessible report gets a row. A report that uses a callback also
-   * gets an iframe below the table, which loads jsCallback() for the report.
-   * The statusPage() markup of each report goes below the table after
+   * Each accessible report gets a row. A report that uses a callback gets an
+   * iframe below the table, which loads jsCallback() for the report. A report
+   * with a 'js' script gets a sandboxed iframe, which loads jsSandbox(). The
+   * statusPage() markup of each report goes below the table after
    * Xss::filterAdmin().
    *
    * @return array<mixed>
@@ -97,34 +130,11 @@ class IntegrationReportController extends ControllerBase {
         continue;
       }
 
-      // The report script goes in the table suffix, between the Drupal
-      // settings and library scripts and the page footer.
-      if ($report->getJs()) {
-        $script = [
-          '#type' => 'html_tag',
-          '#tag' => 'script',
-          '#value' => '',
-          '#attributes' => [
-            'type' => 'text/javascript',
-            'src' => $report->getJs(),
-          ],
-        ];
-        $suffix .= static::render($script);
+      foreach ($report->getLibraries() as $library) {
+        $table['#attached']['library'][] = $library;
       }
 
-      // Each callback runs in an iframe below the table.
-      if ($report->isUseCallback()) {
-        $url_attributes = [
-          'absolute' => TRUE,
-          'https' => $report->isSecureCallback(),
-        ];
-        $iframe_url = Url::fromUserInput('/admin/reports/integrations/' . $class_name, $url_attributes);
-        $suffix .= new FormattableMarkup('<div class="integration-report-debug-result" data-debug-result="@class_name"><strong>Content debug for @report_name</strong><br/><iframe src="@iframe_url"></iframe></div>', [
-          '@class_name' => $class_name,
-          '@report_name' => $report->getName(),
-          '@iframe_url' => $iframe_url->toString(),
-        ]);
-      }
+      $suffix .= $this->buildFrames($report, $class_name);
 
       $output = $report->statusPage();
 
@@ -163,8 +173,10 @@ class IntegrationReportController extends ControllerBase {
       ];
     }
 
+    $table['#attached']['library'] = array_values(array_unique($table['#attached']['library']));
+
     // Every part is already escaped or filtered. Without the safe mark, the
-    // renderer would strip the report script tags.
+    // renderer would strip the iframes.
     $table['#suffix'] = Markup::create($suffix);
 
     return $table;
@@ -193,12 +205,9 @@ class IntegrationReportController extends ControllerBase {
    */
   public function jsCallback(string $report_class, Request $request): Response {
     $report = $this->reportManager->findReport($report_class);
-    $headers = ['Cache-Control' => 'no-cache', 'Pragma' => 'no-cache', 'Expires' => '-1'];
 
     if (!$report instanceof IntegrationReportInterface) {
-      $this->getLogger('integration_report')->warning('Unable to instantiate status class @class in JS callback.', ['@class' => $report_class]);
-
-      return new Response(sprintf('Unable to instantiate status class %s in JS callback.', Html::escape($report_class)), 400, $headers);
+      return $this->unknownReportResponse($report_class, 'JS callback');
     }
 
     if (!$report->access()) {
@@ -209,7 +218,134 @@ class IntegrationReportController extends ControllerBase {
       throw new NotFoundHttpException();
     }
 
-    return new Response($report->menuCallback(), 200, $headers);
+    return new Response($report->menuCallback(), 200, static::NO_CACHE_HEADERS);
+  }
+
+  /**
+   * Returns the sandbox page that runs a report's 'js' script.
+   *
+   * The Content-Security-Policy header sandboxes the page with only scripts
+   * allowed, so the page has an opaque origin even outside the sandboxed
+   * iframe. The script reports a result with IntegrationReport.report().
+   *
+   * @param string $report_class
+   *   The report class short name.
+   *
+   * @return \Symfony\Component\HttpFoundation\Response
+   *   The response object.
+   *
+   * @throws \Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException
+   *   When the report access() returns FALSE.
+   * @throws \Symfony\Component\HttpKernel\Exception\NotFoundHttpException
+   *   When the report has no 'js' script.
+   */
+  public function jsSandbox(string $report_class): Response {
+    $report = $this->reportManager->findReport($report_class);
+
+    if (!$report instanceof IntegrationReportInterface) {
+      return $this->unknownReportResponse($report_class, 'JS sandbox');
+    }
+
+    if (!$report->access()) {
+      throw new AccessDeniedHttpException();
+    }
+
+    $js = $report->getJs();
+
+    if ($js === NULL || $js === '') {
+      throw new NotFoundHttpException();
+    }
+
+    $content = sprintf('<!DOCTYPE html><html><head><meta charset="utf-8"><title>%s</title><script>%s</script><script src="%s"></script></head><body></body></html>', Html::escape((string) $report->getName()), static::SANDBOX_BRIDGE, Html::escape($js));
+
+    return new Response($content, 200, static::NO_CACHE_HEADERS + ['Content-Security-Policy' => static::sandboxPolicy()]);
+  }
+
+  /**
+   * Returns the Content-Security-Policy of the sandbox page.
+   *
+   * @return string
+   *   The policy.
+   */
+  protected static function sandboxPolicy(): string {
+    $bridge_hash = base64_encode(hash('sha256', static::SANDBOX_BRIDGE, TRUE));
+
+    // Without 'allow-same-origin' the page gets an opaque origin, so the
+    // report script can't read the site's cookies, storage or pages. Remote
+    // hosts stay open, so a script can load the SDK it checks.
+    return implode('; ', [
+      'sandbox allow-scripts',
+      "default-src 'none'",
+      "script-src 'sha256-" . $bridge_hash . "' *",
+      'connect-src *',
+      'img-src * data:',
+      "style-src * 'unsafe-inline'",
+      'font-src * data:',
+      "base-uri 'none'",
+      "form-action 'none'",
+      "frame-ancestors 'self'",
+    ]);
+  }
+
+  /**
+   * Builds the debug section with the callback and sandbox iframes.
+   *
+   * @param \Drupal\integration_report\IntegrationReportInterface $report
+   *   The report.
+   * @param string $class_name
+   *   The report class short name.
+   *
+   * @return string
+   *   The escaped markup, or an empty string when the report has no frame.
+   */
+  protected function buildFrames(IntegrationReportInterface $report, string $class_name): string {
+    $frames = '';
+
+    if ($report->isUseCallback()) {
+      $url_attributes = [
+        'absolute' => TRUE,
+        'https' => $report->isSecureCallback(),
+      ];
+      $frames .= new FormattableMarkup('<iframe src="@url"></iframe>', [
+        '@url' => Url::fromUserInput('/admin/reports/integrations/' . $class_name, $url_attributes)->toString(),
+      ]);
+    }
+
+    $js = $report->getJs();
+
+    if ($js !== NULL && $js !== '') {
+      $frames .= new FormattableMarkup('<iframe sandbox="allow-scripts" data-report-sandbox="@class_name" src="@url"></iframe>', [
+        '@class_name' => $class_name,
+        '@url' => Url::fromUserInput('/admin/reports/integrations/' . $class_name . '/sandbox')->toString(),
+      ]);
+    }
+
+    if ($frames === '') {
+      return '';
+    }
+
+    return (string) new FormattableMarkup('<div class="integration-report-debug-result" data-debug-result="@class_name"><strong>Content debug for @report_name</strong><br/>@frames</div>', [
+      '@class_name' => $class_name,
+      '@report_name' => $report->getName(),
+      '@frames' => Markup::create($frames),
+    ]);
+  }
+
+  /**
+   * Returns the response for a report class that is not registered.
+   *
+   * @param string $report_class
+   *   The requested report class short name.
+   * @param string $handler
+   *   The name of the handler for the log message.
+   *
+   * @return \Symfony\Component\HttpFoundation\Response
+   *   A 400 response that escapes the class name.
+   */
+  protected function unknownReportResponse(string $report_class, string $handler): Response {
+    $this->getLogger('integration_report')->warning('Unable to instantiate status class @class in @handler.', ['@class' => $report_class, '@handler' => $handler]);
+
+    return new Response(sprintf('Unable to instantiate status class %s in %s.', Html::escape($report_class), $handler), 400, static::NO_CACHE_HEADERS);
   }
 
 }

@@ -40,6 +40,13 @@ abstract class IntegrationReportBase implements IntegrationReportInterface {
   protected ?string $js = NULL;
 
   /**
+   * Libraries that the report page attaches, set by info().
+   *
+   * @var array<int, string>
+   */
+  protected array $libraries = [];
+
+  /**
    * Whether to use the callback in the report, set by info().
    */
   protected bool $useCallback = TRUE;
@@ -70,6 +77,7 @@ abstract class IntegrationReportBase implements IntegrationReportInterface {
     $this->name = $info['name'] ?? '';
     $this->description = $info['description'] ?? '';
     $this->js = $info['js'] ?? NULL;
+    $this->libraries = array_values((array) ($info['libraries'] ?? []));
     $this->useCallback = $info['use_callback'] ?? TRUE;
     $this->secureCallback = $info['secure_callback'] ?? NULL;
     $this->access = $info['access'] ?? TRUE;
@@ -101,6 +109,20 @@ abstract class IntegrationReportBase implements IntegrationReportInterface {
    */
   public function getJs(): ?string {
     return $this->js;
+  }
+
+  /**
+   * {@inheritDoc}
+   */
+  public function setLibraries(array $libraries): void {
+    $this->libraries = array_values($libraries);
+  }
+
+  /**
+   * {@inheritDoc}
+   */
+  public function getLibraries(): array {
+    return $this->libraries;
   }
 
   /**

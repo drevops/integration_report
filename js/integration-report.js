@@ -170,6 +170,17 @@
         return;
       }
 
+      const messageEl = statusRow.querySelector('.status-report-message');
+      if (messageEl) {
+        messageEl.insertAdjacentHTML('beforeend', this.sanitizeHtml(message));
+      }
+
+      // A row can get a callback result and a script result. A failure from
+      // either one keeps the row state and its result text.
+      if (passed && statusRow.classList.contains('error')) {
+        return;
+      }
+
       statusRow.classList.add('status-report-complete');
 
       if (time < this.FAILURE_THRESHOLD && passed) {
@@ -180,7 +191,7 @@
         }
         responseText = 'OK';
       } else if (!passed) {
-        statusRow.classList.remove('warning');
+        statusRow.classList.remove('warning', 'ok');
         statusRow.classList.add('error');
         responseText = 'FAIL';
         statusRow.classList.add('open');
@@ -196,38 +207,92 @@
         responseEl.textContent = responseText;
       }
 
-      const messageEl = statusRow.querySelector('.status-report-message');
-      if (messageEl) {
-        messageEl.insertAdjacentHTML('beforeend', this.sanitizeHtml(message));
-      }
-
       const spinner = statusRow.querySelector('.ajax-progress');
       if (spinner) {
         spinner.remove();
       }
     },
+
+    // Sandbox frames that already posted their result.
+    reportedFrames: new WeakSet(),
+
+    /**
+     * Handle a postMessage on the report page.
+     *
+     * A callback result is accepted only from the page origin. A script result
+     * is accepted only from a sandboxed report frame, and only once.
+     *
+     * @param {MessageEvent} e - The message event.
+     */
+    handleMessage(e) {
+      const data = e.data;
+
+      if (!data || typeof data !== 'object') {
+        return;
+      }
+
+      if (data.type === 'IntegrationReportSandbox') {
+        this.sandboxReceived(e);
+        return;
+      }
+
+      if (
+        e.origin === window.location.origin &&
+        data.type === 'IntegrationReportHandler'
+      ) {
+        this.statusReceived(data.success, data.class, data.message, data.time);
+      }
+    },
+
+    /**
+     * Handle a result that a report script posts from its sandboxed frame.
+     *
+     * The report class comes from the frame that sent the message, so a
+     * script can only post the result of its own report. Messages are plain
+     * text.
+     *
+     * @param {MessageEvent} e - The message event.
+     */
+    sandboxReceived(e) {
+      // A sandboxed frame without 'allow-same-origin' posts from the "null"
+      // origin.
+      if (e.origin !== 'null' || !e.source) {
+        return;
+      }
+
+      const frame = Array.from(
+        document.querySelectorAll('iframe[data-report-sandbox]'),
+      ).find(function isSender(el) {
+        return el.contentWindow === e.source;
+      });
+
+      if (!frame || this.reportedFrames.has(frame)) {
+        return;
+      }
+
+      this.reportedFrames.add(frame);
+
+      const messages = Array.isArray(e.data.messages) ? e.data.messages : [];
+      const items = messages
+        .map(function toItem(text) {
+          return `<li>${Drupal.checkPlain(String(text))}</li>`;
+        })
+        .join('');
+      const time = Number(e.data.time);
+
+      this.statusReceived(
+        e.data.success === true,
+        frame.getAttribute('data-report-sandbox'),
+        items ? `<ul>${items}</ul>` : '',
+        Number.isFinite(time) && time >= 0 ? time : 0,
+      );
+    },
   };
 
-  /**
-   * Respond to postMessages on the page.
-   *
-   * Fire statusReceived only for same-origin messages of the
-   * 'IntegrationReportHandler' type.
-   */
   window.addEventListener(
     'message',
     function handleMessage(e) {
-      if (e.origin !== window.location.origin) {
-        return;
-      }
-      if (e.data.type === 'IntegrationReportHandler') {
-        Drupal.IntegrationReport.statusReceived(
-          e.data.success,
-          e.data.class,
-          e.data.message,
-          e.data.time,
-        );
-      }
+      Drupal.IntegrationReport.handleMessage(e);
     },
     false,
   );

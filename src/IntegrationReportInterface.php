@@ -14,7 +14,8 @@ interface IntegrationReportInterface {
   /**
    * Returns markup to show below the status table.
    *
-   * Scripts go in the 'js' setting of info(), not in this markup.
+   * Scripts go in the 'js' or 'libraries' setting of info(), not in this
+   * markup.
    *
    * @return string
    *   The markup, or an empty string for none.
@@ -39,8 +40,9 @@ interface IntegrationReportInterface {
    * The constructor reads these settings into the report properties.
    *
    * @return array<mixed>
-   *   The settings, keyed by 'name', 'description', 'js', 'use_callback',
-   *   'secure_callback' and 'access'. Missing keys take their defaults.
+   *   The settings, keyed by 'name', 'description', 'js', 'libraries',
+   *   'use_callback', 'secure_callback' and 'access'. Missing keys take their
+   *   defaults.
    *
    * @see integration_report.api.php
    */
@@ -84,8 +86,27 @@ interface IntegrationReportInterface {
 
   /**
    * Get js.
+   *
+   * The script runs in a sandboxed frame with an opaque origin, not on the
+   * report page.
    */
   public function getJs(): ?string;
+
+  /**
+   * Set the libraries that the report page attaches.
+   *
+   * @param array<int, string> $libraries
+   *   Library names, such as 'my_module/my_library'.
+   */
+  public function setLibraries(array $libraries): void;
+
+  /**
+   * Get the libraries that the report page attaches.
+   *
+   * @return array<int, string>
+   *   Library names, such as 'my_module/my_library'.
+   */
+  public function getLibraries(): array;
 
   /**
    * Set useCallback.

@@ -9,7 +9,6 @@ use PHPUnit\Framework\Attributes\Group;
 use Drupal\Component\Render\MarkupInterface;
 use Drupal\Core\Logger\LoggerChannelFactoryInterface;
 use Drupal\Core\Path\PathValidatorInterface;
-use Drupal\Core\Render\Markup;
 use Drupal\Core\Render\RendererInterface;
 use Drupal\Core\Routing\UrlGeneratorInterface;
 use Drupal\Core\Utility\UnroutedUrlAssemblerInterface;
@@ -99,7 +98,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
 
     $this->logger->expects($this->once())
       ->method('warning')
-      ->with('Unable to instantiate status class @class in JS callback.', ['@class' => 'Missing']);
+      ->with('Unable to instantiate status class @class in @handler.', ['@class' => 'Missing', '@handler' => 'JS callback']);
 
     $controller = new IntegrationReportController($manager, $this->createMock(RendererInterface::class));
     $response = $controller->jsCallback('Missing', Request::create('/'));
@@ -119,7 +118,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
     $manager = $this->createMock(IntegrationReportManagerInterface::class);
     $manager->expects($this->once())->method('findReport')->with($report_class)->willReturn(NULL);
 
-    $this->logger->expects($this->once())->method('warning')->with($this->anything(), ['@class' => $report_class]);
+    $this->logger->expects($this->once())->method('warning')->with($this->anything(), ['@class' => $report_class, '@handler' => 'JS callback']);
 
     $controller = new IntegrationReportController($manager, $this->createMock(RendererInterface::class));
     $response = $controller->jsCallback($report_class, Request::create('/'));
@@ -180,6 +179,114 @@ class IntegrationReportControllerTest extends UnitTestCase {
   }
 
   /**
+   * Test that jsSandbox returns the sandbox page with its policy.
+   */
+  public function testJsSandboxSuccess(): void {
+    $report = $this->createMock(IntegrationReportInterface::class);
+    $report->method('access')->willReturn(TRUE);
+    $report->method('getJs')->willReturn('https://cdn.example.com/check.js?a=1&b="2"');
+    $report->method('getName')->willReturn('Sandbox <Report>');
+    $report->expects($this->never())->method('menuCallback');
+
+    $manager = $this->createMock(IntegrationReportManagerInterface::class);
+    $manager->expects($this->once())->method('findReport')->with('TestClass')->willReturn($report);
+
+    $controller = new IntegrationReportController($manager, $this->createMock(RendererInterface::class));
+    $response = $controller->jsSandbox('TestClass');
+    $content = (string) $response->getContent();
+
+    $this->assertSame(200, $response->getStatusCode());
+    $this->assertStringContainsString('no-cache', (string) $response->headers->get('Cache-Control'));
+    $this->assertSame('no-cache', $response->headers->get('Pragma'));
+    $this->assertSame('-1', $response->headers->get('Expires'));
+
+    $this->assertStringContainsString('<title>Sandbox &lt;Report&gt;</title>', $content);
+    $this->assertStringContainsString('<script src="https://cdn.example.com/check.js?a=1&amp;b=&quot;2&quot;"></script>', $content);
+    $this->assertSame(1, preg_match('#<script>(.*?)</script>#s', $content, $matches));
+    $this->assertStringContainsString('window.IntegrationReport', $matches[1]);
+    $this->assertStringContainsString("type: 'IntegrationReportSandbox'", $matches[1]);
+
+    $directives = array_map(trim(...), explode(';', (string) $response->headers->get('Content-Security-Policy')));
+    $this->assertSame('sandbox allow-scripts', $directives[0]);
+    $this->assertContains("default-src 'none'", $directives);
+    $this->assertContains("script-src 'sha256-" . base64_encode(hash('sha256', $matches[1], TRUE)) . "' *", $directives);
+    $this->assertContains("base-uri 'none'", $directives);
+    $this->assertContains("form-action 'none'", $directives);
+    $this->assertContains("frame-ancestors 'self'", $directives);
+    $this->assertNotContains('allow-same-origin', $directives);
+    $this->assertStringNotContainsString('unsafe-eval', (string) $response->headers->get('Content-Security-Policy'));
+  }
+
+  /**
+   * Test that jsSandbox returns 400 and logs a warning on missing report.
+   */
+  public function testJsSandboxWarning(): void {
+    $manager = $this->createMock(IntegrationReportManagerInterface::class);
+    $manager->method('findReport')->willReturn(NULL);
+
+    $this->logger->expects($this->once())
+      ->method('warning')
+      ->with('Unable to instantiate status class @class in @handler.', ['@class' => '<b>Missing</b>', '@handler' => 'JS sandbox']);
+
+    $controller = new IntegrationReportController($manager, $this->createMock(RendererInterface::class));
+    $response = $controller->jsSandbox('<b>Missing</b>');
+
+    $this->assertSame(400, $response->getStatusCode());
+    $this->assertSame('Unable to instantiate status class &lt;b&gt;Missing&lt;/b&gt; in JS sandbox.', $response->getContent());
+    $this->assertFalse($response->headers->has('Content-Security-Policy'));
+  }
+
+  /**
+   * Test that jsSandbox denies a report whose access() returns FALSE.
+   */
+  public function testJsSandboxDeniesInaccessibleReport(): void {
+    $report = $this->createMock(IntegrationReportInterface::class);
+    $report->method('access')->willReturn(FALSE);
+    $report->method('getJs')->willReturn('/modules/example/js/example.js');
+
+    $manager = $this->createMock(IntegrationReportManagerInterface::class);
+    $manager->method('findReport')->willReturn($report);
+
+    $controller = new IntegrationReportController($manager, $this->createMock(RendererInterface::class));
+
+    $this->expectException(AccessDeniedHttpException::class);
+    $controller->jsSandbox('Denied');
+  }
+
+  /**
+   * Test that jsSandbox refuses a report without a script.
+   *
+   * @dataProvider dataProviderJsSandboxRejectsReportWithoutJs
+   */
+  #[DataProvider('dataProviderJsSandboxRejectsReportWithoutJs')]
+  public function testJsSandboxRejectsReportWithoutJs(?string $js): void {
+    $report = $this->createMock(IntegrationReportInterface::class);
+    $report->method('access')->willReturn(TRUE);
+    $report->method('getJs')->willReturn($js);
+
+    $manager = $this->createMock(IntegrationReportManagerInterface::class);
+    $manager->method('findReport')->willReturn($report);
+
+    $controller = new IntegrationReportController($manager, $this->createMock(RendererInterface::class));
+
+    $this->expectException(NotFoundHttpException::class);
+    $controller->jsSandbox('NoJs');
+  }
+
+  /**
+   * Data provider for testJsSandboxRejectsReportWithoutJs().
+   *
+   * @return array<string, array{string|null}>
+   *   The js path of the report.
+   */
+  public static function dataProviderJsSandboxRejectsReportWithoutJs(): array {
+    return [
+      'null' => [NULL],
+      'empty' => [''],
+    ];
+  }
+
+  /**
    * Test the static factory builds the controller from container services.
    */
   public function testCreate(): void {
@@ -234,6 +341,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
     $denied = $this->createMock(IntegrationReportInterface::class);
     $denied->method('access')->willReturn(FALSE);
     $denied->expects($this->never())->method('getJs');
+    $denied->expects($this->never())->method('getLibraries');
     $denied->expects($this->never())->method('isUseCallback');
     $denied->expects($this->never())->method('statusPage');
 
@@ -247,9 +355,9 @@ class IntegrationReportControllerTest extends UnitTestCase {
   }
 
   /**
-   * Test overview appends inline JS when a report exposes a js path.
+   * Test overview loads a report script in a sandboxed iframe.
    */
-  public function testOverviewAttachesJsScript(): void {
+  public function testOverviewAttachesSandboxFrame(): void {
     $report = $this->createMock(IntegrationReportInterface::class);
     $report->method('access')->willReturn(TRUE);
     $report->method('getJs')->willReturn('/modules/example/js/example.js');
@@ -262,13 +370,68 @@ class IntegrationReportControllerTest extends UnitTestCase {
     $manager->method('getReports')->willReturn([$report]);
 
     $renderer = $this->createMock(RendererInterface::class);
-    $renderer->method('render')->willReturn(Markup::create('<script src="/modules/example/js/example.js"></script>'));
+    $renderer->expects($this->never())->method('render');
 
     $controller = new IntegrationReportController($manager, $renderer);
     $table = $controller->overview();
 
-    $this->assertStringContainsString('<script', (string) $table['#suffix']);
-    $this->assertStringContainsString('/modules/example/js/example.js', (string) $table['#suffix']);
+    $suffix = (string) $table['#suffix'];
+    $class_name = (new \ReflectionClass($report))->getShortName();
+    $this->assertSame(sprintf('<div class="integration-report-debug-result" data-debug-result="%1$s"><strong>Content debug for JS Report</strong><br/><iframe sandbox="allow-scripts" data-report-sandbox="%1$s" src="/admin/reports/integrations/%1$s/sandbox"></iframe></div>', $class_name), $suffix);
+    $this->assertStringNotContainsString('<script', $suffix);
+    $this->assertStringNotContainsString('example.js', $suffix);
+  }
+
+  /**
+   * Test overview leaves out the sandboxed iframe for an empty js path.
+   */
+  public function testOverviewSkipsSandboxFrameForEmptyJs(): void {
+    $report = $this->createMock(IntegrationReportInterface::class);
+    $report->method('access')->willReturn(TRUE);
+    $report->method('getJs')->willReturn('');
+    $report->method('isUseCallback')->willReturn(FALSE);
+    $report->method('statusPage')->willReturn('');
+    $report->method('getName')->willReturn('Empty JS Report');
+    $report->method('getDescription')->willReturn('Has an empty js path');
+
+    $manager = $this->createMock(IntegrationReportManagerInterface::class);
+    $manager->method('getReports')->willReturn([$report]);
+
+    $controller = new IntegrationReportController($manager, $this->createMock(RendererInterface::class));
+    $table = $controller->overview();
+
+    $this->assertSame('', (string) $table['#suffix']);
+  }
+
+  /**
+   * Test overview attaches the libraries of every accessible report once.
+   */
+  public function testOverviewAttachesLibraries(): void {
+    $first = $this->createMock(IntegrationReportInterface::class);
+    $first->method('access')->willReturn(TRUE);
+    $first->method('getLibraries')->willReturn(['my_module/first', 'my_module/shared']);
+    $first->method('statusPage')->willReturn('');
+    $first->method('getName')->willReturn('First');
+    $first->method('getDescription')->willReturn('First');
+
+    $second = $this->createMock(IntegrationReportInterface::class);
+    $second->method('access')->willReturn(TRUE);
+    $second->method('getLibraries')->willReturn(['my_module/shared', 'integration_report/integration_report']);
+    $second->method('statusPage')->willReturn('');
+    $second->method('getName')->willReturn('Second');
+    $second->method('getDescription')->willReturn('Second');
+
+    $denied = $this->createMock(IntegrationReportInterface::class);
+    $denied->method('access')->willReturn(FALSE);
+    $denied->method('getLibraries')->willReturn(['my_module/denied']);
+
+    $manager = $this->createMock(IntegrationReportManagerInterface::class);
+    $manager->method('getReports')->willReturn([$first, $second, $denied]);
+
+    $controller = new IntegrationReportController($manager, $this->createMock(RendererInterface::class));
+    $table = $controller->overview();
+
+    $this->assertSame(['integration_report/integration_report', 'my_module/first', 'my_module/shared'], $table['#attached']['library']);
   }
 
   /**
@@ -360,7 +523,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
   }
 
   /**
-   * Test overview keeps the module-built script and iframe outside the filter.
+   * Test overview keeps the module-built iframes outside the filter.
    */
   public function testOverviewFiltersOnlyStatusPageMarkup(): void {
     $report = $this->createMock(IntegrationReportInterface::class);
@@ -375,18 +538,15 @@ class IntegrationReportControllerTest extends UnitTestCase {
     $manager = $this->createMock(IntegrationReportManagerInterface::class);
     $manager->method('getReports')->willReturn([$report]);
 
-    $renderer = $this->createMock(RendererInterface::class);
-    $renderer->method('render')->willReturn(Markup::create('<script type="text/javascript" src="/modules/example/js/example.js"></script>'));
-
-    $controller = new IntegrationReportController($manager, $renderer);
+    $controller = new IntegrationReportController($manager, $this->createMock(RendererInterface::class));
     $table = $controller->overview();
 
     $suffix = (string) $table['#suffix'];
-    $this->assertStringContainsString('<script type="text/javascript" src="/modules/example/js/example.js"></script>', $suffix);
     $this->assertStringContainsString('<iframe src="/admin/reports/integrations/', $suffix);
+    $this->assertStringContainsString('<iframe sandbox="allow-scripts" data-report-sandbox="', $suffix);
     $this->assertStringContainsString('<div class="custom-marker">extra</div>', $suffix);
-    $this->assertSame(1, substr_count($suffix, '<script'));
-    $this->assertSame(1, substr_count($suffix, '<iframe'));
+    $this->assertSame(0, substr_count($suffix, '<script'));
+    $this->assertSame(2, substr_count($suffix, '<iframe'));
     $this->assertStringNotContainsString('attacker.example', $suffix);
   }
 

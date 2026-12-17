@@ -64,13 +64,27 @@ class IntegrationReportUsageJsTest extends IntegrationReportPayloadJsTestBase {
   }
 
   /**
-   * Tests that the 'js' setting loads and runs the report script.
+   * Tests that the 'js' setting script reports a result for its row.
    */
-  public function testJsSettingLoadsScript(): void {
-    $this->visitReportPage(['js' => 'marker.js']);
+  public function testJsSettingReportsResult(): void {
+    $this->visitReportPage(['js' => 'marker.js', 'success' => TRUE, 'messages' => ['Endpoint answered.']]);
 
-    $this->assertJsCondition('window.integrationReportTestJsRan === true', 5000);
-    $this->assertSame(1, $this->countElements('script[src*="integration_report_test/js/marker.js"]'));
+    $selector = json_encode(static::PAYLOAD_ROW . ' .status-report-message');
+    $this->assertJsCondition('document.querySelector(' . $selector . ').textContent.includes("Marker script ran.")', 10000);
+    $this->waitForPayloadResult();
+
+    $row = $this->getSession()->getPage()->find('css', static::PAYLOAD_ROW);
+    $this->assertNotNull($row);
+    $this->assertTrue($row->hasClass('ok'));
+  }
+
+  /**
+   * Tests that the 'libraries' setting attaches libraries to the report page.
+   */
+  public function testLibrariesSettingAttachesLibrary(): void {
+    $this->visitReportPage(['libraries' => ['integration_report_test/page_marker']]);
+
+    $this->assertJsCondition('window.integrationReportTestLibraryRan === true', 5000);
   }
 
   /**

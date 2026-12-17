@@ -35,6 +35,7 @@ class IntegrationReportTest extends UnitTestCase {
     $this->assertSame('Test Integration Report Base Name', $integration_report->getName());
     $this->assertSame('Test Integration Report Base Description', $integration_report->getDescription());
     $this->assertNull($integration_report->getJs());
+    $this->assertSame([], $integration_report->getLibraries());
     $this->assertNull($integration_report->isSecureCallback());
     $this->assertTrue($integration_report->access());
     $this->assertTrue($integration_report->isUseCallback());
@@ -67,6 +68,8 @@ class IntegrationReportTest extends UnitTestCase {
       'name string' => ['setName', 'getName', 'A New Name'],
       'description string' => ['setDescription', 'getDescription', 'A New Description'],
       'js path' => ['setJs', 'getJs', '/path/to/file.js'],
+      'libraries list' => ['setLibraries', 'getLibraries', ['my_module/first', 'my_module/second']],
+      'libraries empty' => ['setLibraries', 'getLibraries', []],
       'useCallback false' => ['setUseCallback', 'isUseCallback', FALSE],
       'useCallback true' => ['setUseCallback', 'isUseCallback', TRUE],
       'secureCallback true' => ['setSecureCallback', 'isSecureCallback', TRUE],
@@ -163,9 +166,45 @@ class IntegrationReportTest extends UnitTestCase {
     $this->assertSame('', $report->getName());
     $this->assertSame('', $report->getDescription());
     $this->assertNull($report->getJs());
+    $this->assertSame([], $report->getLibraries());
     $this->assertNull($report->isSecureCallback());
     $this->assertTrue($report->isUseCallback());
     $this->assertTrue($report->access());
+  }
+
+  /**
+   * Test that the constructor reads the 'libraries' setting as a list.
+   *
+   * @param mixed $libraries
+   *   The 'libraries' value that info() returns.
+   * @param array<int, string> $expected
+   *   The libraries that getLibraries() returns.
+   *
+   * @dataProvider dataProviderInfoLibraries
+   */
+  #[DataProvider('dataProviderInfoLibraries')]
+  public function testInfoLibraries(mixed $libraries, array $expected): void {
+    TestIntegrationReportWithLibraries::$infoLibraries = $libraries;
+
+    $report = new TestIntegrationReportWithLibraries($this->createMock(TranslationInterface::class), $this->createMock(RendererInterface::class));
+
+    $this->assertSame($expected, $report->getLibraries());
+  }
+
+  /**
+   * Data provider for testInfoLibraries().
+   *
+   * @return array<string, array{mixed, array<int, string>}>
+   *   The 'libraries' value and the expected list.
+   */
+  public static function dataProviderInfoLibraries(): array {
+    return [
+      'list' => [['my_module/first', 'my_module/second'], ['my_module/first', 'my_module/second']],
+      'keyed' => [['a' => 'my_module/first', 'b' => 'my_module/second'], ['my_module/first', 'my_module/second']],
+      'single string' => ['my_module/first', ['my_module/first']],
+      'null' => [NULL, []],
+      'empty' => [[], []],
+    ];
   }
 
   /**
@@ -272,6 +311,25 @@ class TestIntegrationReportEmptyInfo extends IntegrationReportBase {
    */
   public function info(): array {
     return [];
+  }
+
+}
+
+/**
+ * A test class whose info() returns the 'libraries' value under test.
+ */
+class TestIntegrationReportWithLibraries extends IntegrationReportBase {
+
+  /**
+   * The 'libraries' value that info() returns.
+   */
+  public static mixed $infoLibraries = NULL;
+
+  /**
+   * {@inheritDoc}
+   */
+  public function info(): array {
+    return ['libraries' => static::$infoLibraries];
   }
 
 }

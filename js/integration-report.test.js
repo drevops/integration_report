@@ -247,5 +247,266 @@ describe('Drupal.IntegrationReport', function () {
       expect(messageHtml).not.toContain('<script');
       expect(messageHtml).not.toContain('window.xss=true');
     });
+
+    test('keeps a failure when a passing result follows', function () {
+      setupRow('Test', false);
+
+      Drupal.IntegrationReport.statusReceived(false, 'Test', 'first', 75);
+      Drupal.IntegrationReport.statusReceived(true, 'Test', 'second', 20);
+
+      const row = document.querySelector('[data-status-result="Test"]');
+      expect(row.classList.contains('error')).toBe(true);
+      expect(row.classList.contains('ok')).toBe(false);
+      expect(row.querySelector('.status-report-response').textContent).toBe(
+        'FAIL (75ms)',
+      );
+      expect(row.querySelector('.status-report-message').textContent).toBe(
+        'firstsecond',
+      );
+    });
+
+    test('replaces a pass when a failing result follows', function () {
+      setupRow('Test', false);
+
+      Drupal.IntegrationReport.statusReceived(true, 'Test', '', 20);
+      Drupal.IntegrationReport.statusReceived(false, 'Test', '', 75);
+
+      const row = document.querySelector('[data-status-result="Test"]');
+      expect(row.classList.contains('error')).toBe(true);
+      expect(row.classList.contains('ok')).toBe(false);
+      expect(row.querySelector('.status-report-response').textContent).toBe(
+        'FAIL (75ms)',
+      );
+    });
+  });
+
+  describe('handleMessage()', function () {
+    function setupPage() {
+      document.body.innerHTML = `
+        <div data-status-result="Own" class="warning">
+          <div class="status-report-message"></div>
+          <div class="status-report-response">Loading...</div>
+        </div>
+        <div data-status-result="Other" class="warning">
+          <div class="status-report-message"></div>
+          <div class="status-report-response">Loading...</div>
+        </div>
+        <iframe data-report-sandbox="Own"></iframe>
+        <iframe data-report-sandbox="Other"></iframe>
+      `;
+
+      return {
+        own: document.querySelector('[data-report-sandbox="Own"]'),
+        other: document.querySelector('[data-report-sandbox="Other"]'),
+      };
+    }
+
+    function row(className) {
+      return document.querySelector(`[data-status-result="${className}"]`);
+    }
+
+    function sandboxMessage(frame, data) {
+      return {
+        origin: 'null',
+        source: frame.contentWindow,
+        data: { type: 'IntegrationReportSandbox', ...data },
+      };
+    }
+
+    beforeEach(function () {
+      Drupal.IntegrationReport.reportedFrames = new WeakSet();
+    });
+
+    test('accepts a callback result from the page origin', function () {
+      setupPage();
+
+      Drupal.IntegrationReport.handleMessage({
+        origin: window.location.origin,
+        data: {
+          type: 'IntegrationReportHandler',
+          success: true,
+          class: 'Own',
+          message: '<ul><li>done</li></ul>',
+          time: 10,
+        },
+      });
+
+      expect(row('Own').classList.contains('ok')).toBe(true);
+    });
+
+    test('ignores a callback result from another origin', function () {
+      setupPage();
+
+      ['null', 'https://attacker.example'].forEach(function (origin) {
+        Drupal.IntegrationReport.handleMessage({
+          origin,
+          data: {
+            type: 'IntegrationReportHandler',
+            success: true,
+            class: 'Own',
+            message: '',
+            time: 10,
+          },
+        });
+      });
+
+      expect(row('Own').classList.contains('warning')).toBe(true);
+    });
+
+    test('ignores messages without object data or a known type', function () {
+      setupPage();
+
+      [null, undefined, 'IntegrationReportSandbox', 42, { type: 'x' }].forEach(
+        function (data) {
+          expect(function () {
+            Drupal.IntegrationReport.handleMessage({
+              origin: window.location.origin,
+              data,
+            });
+          }).not.toThrow();
+        },
+      );
+
+      expect(row('Own').classList.contains('warning')).toBe(true);
+    });
+
+    test('applies a script result to the row of the sending frame', function () {
+      const frames = setupPage();
+
+      Drupal.IntegrationReport.handleMessage(
+        sandboxMessage(frames.own, {
+          success: true,
+          messages: ['Script ran.'],
+          time: 5,
+        }),
+      );
+
+      expect(row('Own').classList.contains('ok')).toBe(true);
+      expect(row('Own').querySelector('.status-report-response').textContent).toBe(
+        'OK (5ms)',
+      );
+      expect(row('Own').querySelector('.status-report-message li').textContent).toBe(
+        'Script ran.',
+      );
+      expect(row('Other').classList.contains('warning')).toBe(true);
+    });
+
+    test('ignores a class name in a script result', function () {
+      const frames = setupPage();
+
+      Drupal.IntegrationReport.handleMessage(
+        sandboxMessage(frames.own, {
+          success: true,
+          class: 'Other',
+          messages: ['Forged'],
+          time: 5,
+        }),
+      );
+
+      expect(row('Other').classList.contains('warning')).toBe(true);
+      expect(row('Other').textContent).not.toContain('Forged');
+      expect(row('Own').textContent).toContain('Forged');
+    });
+
+    test('ignores a script result that does not come from the null origin', function () {
+      const frames = setupPage();
+
+      [window.location.origin, 'https://attacker.example'].forEach(
+        function (origin) {
+          Drupal.IntegrationReport.handleMessage({
+            ...sandboxMessage(frames.own, { success: true, time: 5 }),
+            origin,
+          });
+        },
+      );
+
+      expect(row('Own').classList.contains('warning')).toBe(true);
+    });
+
+    test('ignores a script result from a window that is not a report frame', function () {
+      setupPage();
+
+      [window, null, {}].forEach(function (source) {
+        Drupal.IntegrationReport.handleMessage({
+          origin: 'null',
+          source,
+          data: { type: 'IntegrationReportSandbox', success: true, time: 5 },
+        });
+      });
+
+      expect(row('Own').classList.contains('warning')).toBe(true);
+      expect(row('Other').classList.contains('warning')).toBe(true);
+    });
+
+    test('accepts only the first script result of a frame', function () {
+      const frames = setupPage();
+
+      Drupal.IntegrationReport.handleMessage(
+        sandboxMessage(frames.own, { success: true, messages: ['1'], time: 5 }),
+      );
+      Drupal.IntegrationReport.handleMessage(
+        sandboxMessage(frames.own, { success: false, messages: ['2'], time: 5 }),
+      );
+
+      expect(row('Own').classList.contains('ok')).toBe(true);
+      expect(row('Own').querySelectorAll('li')).toHaveLength(1);
+    });
+
+    test('shows script messages as text', function () {
+      const frames = setupPage();
+
+      Drupal.IntegrationReport.handleMessage(
+        sandboxMessage(frames.own, {
+          success: false,
+          messages: ['<img src=x onerror="window.xss=true">', 7],
+          time: 5,
+        }),
+      );
+
+      const items = row('Own').querySelectorAll('li');
+      expect(row('Own').querySelector('img')).toBeNull();
+      expect(items).toHaveLength(2);
+      expect(items[0].textContent).toBe('<img src=x onerror="window.xss=true">');
+      expect(items[1].textContent).toBe('7');
+    });
+
+    test('treats only a boolean true as success', function () {
+      const frames = setupPage();
+
+      Drupal.IntegrationReport.handleMessage(
+        sandboxMessage(frames.own, { success: 'true', time: 5 }),
+      );
+
+      expect(row('Own').classList.contains('error')).toBe(true);
+    });
+
+    test('replaces an invalid time with 0', function () {
+      const frames = setupPage();
+
+      Drupal.IntegrationReport.handleMessage(
+        sandboxMessage(frames.own, { success: true, time: 'slow' }),
+      );
+      Drupal.IntegrationReport.handleMessage(
+        sandboxMessage(frames.other, { success: true, time: -10 }),
+      );
+
+      expect(row('Own').querySelector('.status-report-response').textContent).toBe(
+        'OK (0ms)',
+      );
+      expect(row('Other').querySelector('.status-report-response').textContent).toBe(
+        'OK (0ms)',
+      );
+    });
+
+    test('accepts a result without messages', function () {
+      const frames = setupPage();
+
+      Drupal.IntegrationReport.handleMessage(
+        sandboxMessage(frames.own, { success: true, messages: 'none', time: 5 }),
+      );
+
+      expect(row('Own').classList.contains('ok')).toBe(true);
+      expect(row('Own').querySelector('ul')).toBeNull();
+    });
   });
 });

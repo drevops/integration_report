@@ -6,6 +6,14 @@ integration_report.overview:
   requirements:
     _permission: 'access integration report'
 
+integration_report.js_sandbox:
+  path: '/admin/reports/integrations/{report_class}/sandbox'
+  defaults:
+    _controller: '\Drupal\integration_report\Controller\IntegrationReportController::jsSandbox'
+    _title: 'Integration report JS sandbox'
+  requirements:
+    _permission: 'access integration report'
+
 integration_report.js_callback:
   path: '/admin/reports/integrations/{report_class}'
   defaults:

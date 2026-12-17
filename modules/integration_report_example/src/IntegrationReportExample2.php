@@ -56,7 +56,12 @@ class IntegrationReportExample2 extends IntegrationReportBase {
    *   - 'description' (string, required)
    *       The description of the status being checked.
    *   - 'js' (string, optional)
-   *       A javascript helper file to include on the status page.
+   *       The URL of a script that runs in a sandboxed frame with an opaque
+   *       origin. The script reports a result for the row with
+   *       IntegrationReport.report(success, messages).
+   *   - 'libraries' (string[], optional)
+   *       Libraries that the report page attaches, for scripts from the
+   *       site's own codebase that need the report page.
    *   - 'secure_callback' (bool|null, optional - default: NULL)
    *       Whether the status callback needs to be performed over https.
    *       NULL uses the protocol of the status page.
@@ -69,7 +74,7 @@ class IntegrationReportExample2 extends IntegrationReportBase {
   public function info(): array {
     return [
       'name' => $this->t('Report example 2'),
-      'description' => $this->t('Report example 2 description - open browser developer tools and assert that the test string was posted.'),
+      'description' => $this->t('Report example 2 description - its script reports a result from a sandboxed frame.'),
       'js' => Url::fromUserInput('/' . $this->extensionList->getPath('integration_report_example') . '/js/integration-report-example.js')->setAbsolute(TRUE)->toString(),
     ];
   }

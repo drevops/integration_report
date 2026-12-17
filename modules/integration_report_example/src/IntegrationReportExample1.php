@@ -51,7 +51,12 @@ class IntegrationReportExample1 extends IntegrationReportBase {
    *   - 'description' (string, required)
    *       The description of the status being checked.
    *   - 'js' (string, optional)
-   *       A javascript helper file to include on the status page.
+   *       The URL of a script that runs in a sandboxed frame with an opaque
+   *       origin. The script reports a result for the row with
+   *       IntegrationReport.report(success, messages).
+   *   - 'libraries' (string[], optional)
+   *       Libraries that the report page attaches, for scripts from the
+   *       site's own codebase that need the report page.
    *   - 'secure_callback' (bool|null, optional - default: NULL)
    *       Whether the status callback needs to be performed over https.
    *       NULL uses the protocol of the status page.

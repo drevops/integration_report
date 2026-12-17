@@ -18,6 +18,7 @@ use Drupal\integration_report\IntegrationReportBase;
  * The state value is an array with these optional keys:
  * - 'access' (bool): the report access. Defaults to TRUE.
  * - 'js' (string): a file name in the module 'js' directory.
+ * - 'libraries' (string[]): libraries that the report page attaches.
  * - 'success' (bool): the callback result. Defaults to TRUE.
  * - 'messages' (string[]): callback messages, escaped by Twig.
  * - 'markup_messages' (string[]): callback messages passed as Markup.
@@ -61,6 +62,7 @@ class IntegrationReportTestPayload extends IntegrationReportBase {
       'name' => 'Payload test report',
       'description' => 'Payload test report description',
       'js' => $js,
+      'libraries' => $payload['libraries'] ?? [],
       'access' => $payload['access'] ?? TRUE,
     ];
   }
