@@ -249,6 +249,30 @@ describe('Drupal.IntegrationReport', function () {
     });
   });
 
+  describe('statusReceived() report IDs', function () {
+    test.each([
+      ['an ampersand', 'health&status'],
+      ['quotes', `say"hi'there`],
+      ['angle brackets', '<b>report</b>'],
+      ['selector characters', 'a"] , [data-x="y'],
+    ])('matches a report ID with %s', function (name, reportId) {
+      const row = document.createElement('div');
+      row.setAttribute('data-status-result', reportId);
+      row.className = 'warning';
+      row.innerHTML =
+        '<div class="status-report-message"></div><div class="status-report-response"></div>';
+      const debug = document.createElement('div');
+      debug.setAttribute('data-debug-result', reportId);
+      debug.className = 'open';
+      document.body.append(row, debug);
+
+      Drupal.IntegrationReport.statusReceived(true, reportId, '', 10);
+
+      expect(row.classList.contains('status-report-complete')).toBe(true);
+      expect(debug.classList.contains('open')).toBe(false);
+    });
+  });
+
   describe('message handler', function () {
     function postResult(data, origin) {
       window.dispatchEvent(

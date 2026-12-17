@@ -157,13 +157,15 @@
      *                             complete the callback.
      */
     statusReceived(passed, reportId, message, time) {
-      const safeReportId = Drupal.checkPlain(String(reportId));
-      const statusRow = document.querySelector(
-        `[data-status-result="${safeReportId}"]`,
-      );
-      const statusDebug = document.querySelector(
-        `[data-debug-result="${safeReportId}"]`,
-      );
+      // Compare attribute values directly, so a plugin ID with selector or
+      // HTML special characters still matches its row.
+      const id = String(reportId);
+      const statusRow = Array.from(
+        document.querySelectorAll('[data-status-result]'),
+      ).find((el) => el.dataset.statusResult === id);
+      const statusDebug = Array.from(
+        document.querySelectorAll('[data-debug-result]'),
+      ).find((el) => el.dataset.debugResult === id);
       let responseText = '';
 
       if (!statusRow) {

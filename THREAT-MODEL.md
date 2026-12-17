@@ -79,7 +79,7 @@
 - invariants:
   - I11 `handleMessage` ignores a message whose `origin` is not `window.location.origin` or whose `type` is not `IntegrationReportHandler`. Enforced: `js/integration-report.js` `handleMessage`.
   - I12 `message` passes `sanitizeHtml()` before `insertAdjacentHTML()`: it parses in an inert document, keeps only `ALLOWED_TAGS` and `ALLOWED_ATTRS`, drops `script`, `style`, `iframe`, `object`, `embed` and form elements with their content, and removes an `href` whose URL-parsed scheme is `data:`, `javascript:` or `vbscript:`. Enforced: `js/integration-report.js` `Drupal.IntegrationReport.sanitizeHtml`.
-  - I13 `reportId` passes `Drupal.checkPlain()` before it goes into a selector, and `time` is coerced with `Number()` and written with `textContent`. Enforced: `js/integration-report.js` `Drupal.IntegrationReport.statusReceived`.
+  - I13 `statusReceived()` finds the row and debug output by comparing `dataset` values with `reportId`, so the ID never enters a selector, and `time` is coerced with `Number()` and written with `textContent`. Enforced: `js/integration-report.js` `Drupal.IntegrationReport.statusReceived`.
 - sinks: `insertAdjacentHTML()`, `querySelector()`.
 
 ### S4 CI build, lint and test
