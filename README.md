@@ -185,7 +185,7 @@ A report's messages can hold text from the service it checks, such as an error f
 
 - **Messages from `callback()`**: the callback page renders them as an item list, which escapes plain strings. The report page accepts the result only from its own origin. Before it inserts the messages, it keeps only list, text and link tags. On those tags, it keeps only the `href`, `title` and `class` attributes. It drops `script`, `style`, `iframe`, `object`, `embed` and form elements with their content, and removes links with a `data:`, `javascript:` or `vbscript:` URL.
 - **Report name and response time**: inserted as plain text.
-- **Markup from `statusPage()`**: filtered with `Xss::filterAdmin()`, which removes `script`, `style` and `iframe` elements, `on*` and `style` attributes and `javascript:` URLs. To load a script for the report, use the `js` setting.
+- **Markup from `statusPage()`**: filtered with `Xss::filterAdmin()`, which removes `script`, `style` and `iframe` elements, `on*` and `style` attributes and `javascript:` URLs. The filter keeps tags such as `img` and `a`, so escape text from the service you check with `Html::escape()` before you add it. To load a script for the report, use the `js` setting.
 - **Script from the `js` setting**: runs on the page as it is. [Scripts from the `js` setting](#scripts-from-the-js-setting) covers what the script can do.
 
 ### Scripts from the `js` setting
