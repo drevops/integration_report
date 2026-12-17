@@ -7,8 +7,6 @@
 
 declare(strict_types=1);
 
-namespace Drupal\example_module\Plugin\IntegrationReport;
-
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\integration_report\Attribute\IntegrationReport;
 use Drupal\integration_report\IntegrationReportBase;

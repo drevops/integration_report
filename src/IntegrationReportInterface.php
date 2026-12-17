@@ -61,10 +61,10 @@ interface IntegrationReportInterface extends PluginInspectionInterface {
    * The report page runs this in an iframe. An exception thrown here is
    * logged, and the row shows a failure.
    *
-   * @return array{success: bool, messages?: array<string|\Drupal\Component\Render\MarkupInterface>}
+   * @return array<string, mixed>
    *   The result, with the keys:
    *   - success: whether the check passed.
-   *   - messages: (optional) strings or markup for the row.
+   *   - messages: (optional) a list of strings or markup for the row.
    */
   public function callback(): array;
 

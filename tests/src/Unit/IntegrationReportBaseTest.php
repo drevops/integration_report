@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\integration_report\Unit;
 
+use Drupal\Component\Plugin\Definition\PluginDefinitionInterface;
+use Drupal\Component\Render\MarkupInterface;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\integration_report\IntegrationReportBase;
 use Drupal\Tests\UnitTestCase;
@@ -64,6 +66,11 @@ class IntegrationReportBaseTest extends UnitTestCase {
       'secureCallback FALSE' => [['secureCallback' => FALSE], 'isSecureCallback', FALSE],
       'secureCallback NULL' => [['secureCallback' => NULL], 'isSecureCallback', NULL],
       'secureCallback missing' => [[], 'isSecureCallback', NULL],
+      'label not text' => [['label' => 123], 'label', ''],
+      'libraries not an array' => [['libraries' => 'my_module/report'], 'getLibraries', []],
+      'libraries with non-strings' => [['libraries' => ['my_module/a', 5, NULL, 'my_module/b']], 'getLibraries', ['my_module/a', 'my_module/b']],
+      'useCallback NULL' => [['useCallback' => NULL], 'usesCallback', TRUE],
+      'secureCallback not a bool' => [['secureCallback' => 1], 'isSecureCallback', NULL],
     ];
   }
 
@@ -79,10 +86,27 @@ class IntegrationReportBaseTest extends UnitTestCase {
     $this->assertSame([], $report->build());
 
     $result = $report->callback();
-    $this->assertFalse($result['success']);
-    $this->assertCount(1, $result['messages']);
-    $this->assertStringContainsString('test_report', (string) $result['messages'][0]);
-    $this->assertStringContainsString('useCallback: FALSE', (string) $result['messages'][0]);
+    $this->assertFalse($result['success'] ?? NULL);
+
+    $messages = $result['messages'] ?? NULL;
+    $this->assertIsArray($messages);
+    $this->assertCount(1, $messages);
+    $this->assertInstanceOf(MarkupInterface::class, $messages[0]);
+    $this->assertStringContainsString('test_report', (string) $messages[0]);
+    $this->assertStringContainsString('useCallback: FALSE', (string) $messages[0]);
+  }
+
+  /**
+   * Test that a definition object instead of an array yields the defaults.
+   */
+  public function testObjectDefinition(): void {
+    $report = new TestIntegrationReport([], 'test_report', $this->createMock(PluginDefinitionInterface::class));
+
+    $this->assertSame('', $report->label());
+    $this->assertSame('', $report->getDescription());
+    $this->assertSame([], $report->getLibraries());
+    $this->assertTrue($report->usesCallback());
+    $this->assertNull($report->isSecureCallback());
   }
 
 }

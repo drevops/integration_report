@@ -148,13 +148,13 @@
     /**
      * Update the status table with a status response.
      *
-     * @param {boolean} passed     - Whether the status is a pass or fail.
-     * @param {string}  reportId   - The plugin ID of the report the status
-     *                             response belongs to.
-     * @param {string}  message    - The messages returned by the report
-     *                             callback.
-     * @param {number}  time       - The amount of milliseconds it took to
-     *                             complete the callback.
+     * @param {boolean} passed    - Whether the status is a pass or fail.
+     * @param {string}  reportId  - The plugin ID of the report the status
+     *                            response belongs to.
+     * @param {string}  message   - The messages returned by the report
+     *                            callback.
+     * @param {number}  time      - The amount of milliseconds it took to
+     *                            complete the callback.
      */
     statusReceived(passed, reportId, message, time) {
       // Compare attribute values directly, so a plugin ID with selector or

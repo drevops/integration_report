@@ -42,7 +42,7 @@ class IntegrationReportPluginManager extends DefaultPluginManager implements Int
   public function getReports(): array {
     $definitions = $this->getDefinitions();
 
-    uasort($definitions, static fn(array $a, array $b): int => [$a['weight'] ?? 0, (string) $a['label']] <=> [$b['weight'] ?? 0, (string) $b['label']]);
+    uasort($definitions, static::compareDefinitions(...));
 
     $reports = [];
 
@@ -68,6 +68,21 @@ class IntegrationReportPluginManager extends DefaultPluginManager implements Int
     $report = $this->createInstance($id);
 
     return $report instanceof IntegrationReportInterface ? $report : NULL;
+  }
+
+  /**
+   * Compares 2 definitions by weight and then by label.
+   *
+   * @param array<string, mixed> $a
+   *   The first definition.
+   * @param array<string, mixed> $b
+   *   The second definition.
+   *
+   * @return int
+   *   A negative number, 0 or a positive number, as uasort() expects.
+   */
+  protected static function compareDefinitions(array $a, array $b): int {
+    return [$a['weight'] ?? 0, (string) $a['label']] <=> [$b['weight'] ?? 0, (string) $b['label']];
   }
 
 }

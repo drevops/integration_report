@@ -25,7 +25,7 @@ class IntegrationReportTestHooks {
   /**
    * Implements hook_integration_report_info_alter().
    *
-   * @param array<string, array<string, mixed>> $definitions
+   * @param array<string, mixed> $definitions
    *   The report plugin definitions, keyed by plugin ID.
    */
   #[Hook('integration_report_info_alter')]
@@ -38,7 +38,7 @@ class IntegrationReportTestHooks {
         continue;
       }
 
-      if (isset($definitions[$id])) {
+      if (is_array($overrides) && isset($definitions[$id]) && is_array($definitions[$id])) {
         $definitions[$id] = $overrides + $definitions[$id];
       }
     }

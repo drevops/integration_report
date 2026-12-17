@@ -158,7 +158,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
       ->with(LogLevel::ERROR, $this->anything(), $this->callback(fn(array $variables): bool => $variables['@message'] === 'Token abc123 rejected'));
 
     $renderer = $this->createMock(RendererInterface::class);
-    $renderer->method('renderInIsolation')->willReturnCallback(fn(array $element): string => '<ul><li>' . implode('</li><li>', array_map('strval', $element['#items'])) . '</li></ul>');
+    $renderer->method('renderInIsolation')->willReturnCallback(fn(array $element): string => '<ul><li>' . implode('</li><li>', array_map(strval(...), $element['#items'])) . '</li></ul>');
 
     $controller = new IntegrationReportController($manager, $renderer);
     $response = $controller->jsCallback('report_a');
@@ -258,6 +258,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
    */
   public function testCreate(): void {
     $manager = $this->createMock(IntegrationReportPluginManagerInterface::class);
+    $manager->expects($this->once())->method('getReports')->willReturn([]);
     $renderer = $this->createMock(RendererInterface::class);
 
     $container = $this->createMock(ContainerInterface::class);
@@ -266,7 +267,9 @@ class IntegrationReportControllerTest extends UnitTestCase {
       ['renderer', ContainerInterface::EXCEPTION_ON_INVALID_REFERENCE, $renderer],
     ]);
 
-    $this->assertInstanceOf(IntegrationReportController::class, IntegrationReportController::create($container));
+    $build = IntegrationReportController::create($container)->overview();
+
+    $this->assertSame([], $build['table']['#rows'], 'The controller reads reports from the injected manager.');
   }
 
   /**

@@ -35,7 +35,7 @@ class IntegrationReportPluginManagerTest extends KernelTestBase {
   public function testService(): void {
     $manager = $this->container->get('plugin.manager.integration_report');
 
-    $this->assertInstanceOf(IntegrationReportPluginManager::class, $manager);
+    $this->assertSame(IntegrationReportPluginManager::class, $manager::class);
     $this->assertSame($manager, $this->container->get(IntegrationReportPluginManagerInterface::class));
   }
 

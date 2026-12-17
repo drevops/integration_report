@@ -21,35 +21,39 @@ abstract class IntegrationReportBase extends PluginBase implements IntegrationRe
    * {@inheritdoc}
    */
   public function label(): string|TranslatableMarkup {
-    return $this->pluginDefinition['label'] ?? '';
+    return $this->getTextDefinitionValue('label');
   }
 
   /**
    * {@inheritdoc}
    */
   public function getDescription(): string|TranslatableMarkup {
-    return $this->pluginDefinition['description'] ?? '';
+    return $this->getTextDefinitionValue('description');
   }
 
   /**
    * {@inheritdoc}
    */
   public function getLibraries(): array {
-    return $this->pluginDefinition['libraries'] ?? [];
+    $libraries = $this->getDefinitionValue('libraries');
+
+    return is_array($libraries) ? array_values(array_filter($libraries, is_string(...))) : [];
   }
 
   /**
    * {@inheritdoc}
    */
   public function usesCallback(): bool {
-    return $this->pluginDefinition['useCallback'] ?? TRUE;
+    return $this->getDefinitionValue('useCallback') !== FALSE;
   }
 
   /**
    * {@inheritdoc}
    */
   public function isSecureCallback(): ?bool {
-    return $this->pluginDefinition['secureCallback'] ?? NULL;
+    $secure = $this->getDefinitionValue('secureCallback');
+
+    return is_bool($secure) ? $secure : NULL;
   }
 
   /**
@@ -78,6 +82,36 @@ abstract class IntegrationReportBase extends PluginBase implements IntegrationRe
    */
   public function build(): array {
     return [];
+  }
+
+  /**
+   * Returns a value of the plugin definition.
+   *
+   * @param string $key
+   *   The definition key.
+   *
+   * @return mixed
+   *   The value, or NULL when the definition has no such key.
+   */
+  protected function getDefinitionValue(string $key): mixed {
+    $definition = $this->getPluginDefinition();
+
+    return is_array($definition) ? ($definition[$key] ?? NULL) : NULL;
+  }
+
+  /**
+   * Returns a text value of the plugin definition.
+   *
+   * @param string $key
+   *   The definition key.
+   *
+   * @return string|\Drupal\Core\StringTranslation\TranslatableMarkup
+   *   The value, or an empty string when it is missing or not text.
+   */
+  protected function getTextDefinitionValue(string $key): string|TranslatableMarkup {
+    $value = $this->getDefinitionValue($key);
+
+    return is_string($value) || $value instanceof TranslatableMarkup ? $value : '';
   }
 
 }

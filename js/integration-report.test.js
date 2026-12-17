@@ -293,7 +293,11 @@ describe('Drupal.IntegrationReport', function () {
 
     test.each([
       ['a same-origin result', {}, true],
-      ['a result from another origin', { origin: 'https://evil.example' }, false],
+      [
+        'a result from another origin',
+        { origin: 'https://evil.example' },
+        false,
+      ],
       ['a message of another type', { type: 'Other' }, false],
       ['a result for an unknown report', { id: 'report_b' }, false],
     ])('handles %s', function (name, overrides, expected) {
