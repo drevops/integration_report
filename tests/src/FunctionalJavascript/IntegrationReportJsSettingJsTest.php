@@ -8,16 +8,20 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
 /**
- * Tests what a script loaded through the 'js' setting can do.
+ * Demonstrates an open vulnerability: the 'js' setting script acts as viewer.
  *
  * The script runs in the report page with the viewer's session, and the
- * module does not restrict it. These tests record that trust boundary: a
- * 'js' URL that points at a 3rd-party host gives that host the viewer's
- * permissions while the page is open.
+ * module does not restrict it. A 'js' URL that points at a 3rd-party host
+ * gives that host the viewer's permissions while the page is open.
+ *
+ * Each test passes while the vulnerability exists. The
+ * 'integration_report_vulnerability' group selects these tests.
  *
  * @group integration_report
+ * @group integration_report_vulnerability
  */
 #[Group('integration_report')]
+#[Group('integration_report_vulnerability')]
 #[RunTestsInSeparateProcesses]
 class IntegrationReportJsSettingJsTest extends IntegrationReportPayloadJsTestBase {
 
