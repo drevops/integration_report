@@ -27,16 +27,17 @@
 
 ![The Integration report page with 2 example reports, each showing OK and its response time](.github/assets/screenshot.png)
 
-Integration Report checks the 3rd-party services your Drupal site calls and shows every result on 1 page. You write a report plugin for each API endpoint, and the page shows each report's result, response time and messages. You can also write a report for a module that has no status page of its own.
+Integration Report checks the 3rd-party services your Drupal site calls and shows every result on 1 page. You write an integration plugin for each service, and define its checks and their steps. The page shows each check's result, time and step results. You can also write an integration for a module that has no status page of its own.
 
 ## Features
 
-- 1 page lists every report: **Reports > Integration report**, at `/admin/reports/integrations`.
-- A report is 1 plugin class with an `#[IntegrationReport]` attribute, and it needs no service definition.
-- Each report's check loads in its own `<iframe>`, which suits checks that redirect, such as single sign-on (SSO).
-- A report can attach its own asset libraries and render content below the table.
-- A report whose `access()` returns `FALSE` stays off the page, such as in production.
-- Another module can hide or reorder reports with `hook_integration_report_info_alter()`.
+- 1 page lists every integration: **Reports > Integration report**, at `/admin/reports/integrations`.
+- An integration is 1 plugin class with an `#[Integration]` attribute, and it needs no service definition.
+- An integration defines its checks with a typed builder, and each check runs its steps in order.
+- Shipped step classes check an HTTP status or the text of a response, and a custom step is 1 PHP method.
+- Each check runs in its own `<iframe>`, which suits checks that redirect, such as single sign-on (SSO).
+- An integration or a single check can stay off the page, such as in production.
+- Another module can hide or reorder integrations with `hook_integration_report_info_alter()`.
 
 ## Installation
 
@@ -51,63 +52,51 @@ Grant the **Access integration report** permission to the roles that use the pag
 
 ## Usage
 
-A report is a plugin: a class in the `src/Plugin/IntegrationReport/` directory of your module. The class extends `IntegrationReportBase` and carries the `#[IntegrationReport]` attribute.
+The report page is built from 3 levels:
 
-### Add a report
+| Level | What it is | Example | On the page |
+|---|---|---|---|
+| Integration | 1 outside system your site depends on, defined by 1 plugin class | Stripe | A heading row |
+| Check | 1 part of the integration that can break on its own | Payments API | A row with a result |
+| Step | 1 test inside a check, with 1 result | API answers with HTTP 200 | A line in the row's messages |
 
-To add a report that checks an API endpoint from your module `my_module`:
+### Add an integration
 
-1. Create `src/Plugin/IntegrationReport/MyApiReport.php` in `my_module` with the following content:
+To add an integration that checks an API from your module `my_module`:
+
+1. Create `src/Plugin/Integration/MyApiIntegration.php` in `my_module` with the following content:
 
    ```php
    <?php
 
    declare(strict_types=1);
 
-   namespace Drupal\my_module\Plugin\IntegrationReport;
+   namespace Drupal\my_module\Plugin\Integration;
 
    use Drupal\Core\StringTranslation\TranslatableMarkup;
-   use Drupal\integration_report\Attribute\IntegrationReport;
-   use Drupal\integration_report\IntegrationReportBase;
-   use GuzzleHttp\ClientInterface;
-   use GuzzleHttp\Exception\GuzzleException;
+   use Drupal\integration_report\Attribute\Integration;
+   use Drupal\integration_report\Builder\IntegrationBuilder;
+   use Drupal\integration_report\IntegrationBase;
+   use Drupal\integration_report\Step\HttpStatusStep;
+   use Drupal\integration_report\Step\ResponseContainsStep;
 
-   #[IntegrationReport(
+   #[Integration(
      id: 'my_module_api',
      label: new TranslatableMarkup('My API'),
-     description: new TranslatableMarkup('Checks the My API health endpoint.'),
+     description: new TranslatableMarkup('The API that My Module sends orders to.'),
    )]
-   class MyApiReport extends IntegrationReportBase {
+   class MyApiIntegration extends IntegrationBase {
 
-     public function __construct(array $configuration, string $plugin_id, mixed $plugin_definition, protected ClientInterface $httpClient) {
-       parent::__construct($configuration, $plugin_id, $plugin_definition);
-     }
-
-     public function callback(): array {
-       $url = 'https://api.example.com/health';
-
-       try {
-         $response = $this->httpClient->request('GET', $url, ['http_errors' => FALSE]);
-       }
-       catch (GuzzleException $exception) {
-         return [
-           'success' => FALSE,
-           'messages' => [$this->t('The request failed: @message', ['@message' => $exception->getMessage()])],
-         ];
-       }
-
-       $code = $response->getStatusCode();
-
-       return [
-         'success' => $code === 200,
-         'messages' => [$this->t('HTTP status: @code', ['@code' => $code])],
-       ];
+     public function define(IntegrationBuilder $integration): void {
+       $integration->check('health', $this->t('Health endpoint'))
+         ->step(new HttpStatusStep('reachable', $this->t('API answers'), 'https://api.example.com/health'))
+         ->step(new ResponseContainsStep('healthy', $this->t('API reports itself healthy'), 'https://api.example.com/health', '"status":"ok"'));
      }
 
    }
    ```
 
-   Replace `https://api.example.com/health` with the URL of your endpoint. The attribute sets the report's settings, and `callback()` runs the check. `IntegrationReportBase` autowires each constructor argument after the first 3 by its type, so the HTTP client needs no `create()` method.
+   Replace the URLs with the ones of your API. The attribute names the integration, and `define()` adds its checks and their steps.
 
 2. Rebuild the caches, so Drupal discovers the new plugin:
 
@@ -115,52 +104,105 @@ To add a report that checks an API endpoint from your module `my_module`:
    drush cache:rebuild
    ```
 
-3. Open `/admin/reports/integrations`. Confirm that the **My API** row shows **OK** and the response time.
-
-`callback()` returns 2 keys: `success` is a boolean, and `messages` is a list of strings or `$this->t()` values that the row shows. When `callback()` throws an exception, the page logs it and shows the row as failed with a generic message. To show a specific message, catch the exceptions your check can throw.
+3. Open `/admin/reports/integrations`. Confirm that the **Health endpoint** row under **My API** shows **OK** and the time. Click the row to see the result of each step.
 
 To add content below the table, return a render array from `build()`. [How the page handles report output](#how-the-page-handles-report-output) covers what the page escapes.
 
-### Report settings
+### Write steps
 
-The `#[IntegrationReport]` attribute takes the following properties:
+A step is an object that implements `StepInterface`. Its `run()` method returns a `StepResult`, created with `StepResult::pass()`, `StepResult::fail()` or `StepResult::skipped()`, each with an optional message.
+
+The module ships 2 step classes:
+
+| Class | Passes when |
+|---|---|
+| `HttpStatusStep` | The URL answers with the expected status code, `200` by default. It also takes the HTTP method |
+| `ResponseContainsStep` | The URL answers with a body that contains the given text |
+
+Both steps fail with a message when the site can't connect to the URL.
+
+For a step of your own, pass a method to `CallbackStep`. The method receives a `StepContext`, which holds the site's HTTP client and the results of the earlier steps of the check. A step passes a value on with `StepResult::pass($message, $value)`, and a later step reads it with `$context->value('step_id')`:
+
+```php
+$integration->check('orders', $this->t('Orders'))
+  ->step(new HttpStatusStep('list', $this->t('Order list answers'), 'https://api.example.com/orders'))
+  ->step(new CallbackStep('count', $this->t('Order list is not empty'), $this->checkOrderCount(...)));
+```
+
+```php
+protected function checkOrderCount(StepContext $context): StepResult {
+  $orders = json_decode((string) $context->value('list')->getBody(), TRUE);
+
+  return $orders === [] ? StepResult::fail($this->t('The order list is empty.')) : StepResult::pass($this->t('@count orders.', ['@count' => count($orders)]));
+}
+```
+
+`HttpStatusStep` passes on the response as its value, so the `count` step reads the response of the `list` step.
+
+For a step that several integrations reuse, extend `StepBase`. For a reusable step that checks 1 response, extend `HttpStepBase` and implement `evaluate()`.
+
+When a step throws an exception, the page logs it and shows the step as failed with a generic message. Exception text can hold credentials, so it stays in the log.
+
+### Integration settings
+
+The `#[Integration]` attribute takes the following properties:
 
 | Property | Default | Description |
 |---|---|---|
-| `id` | Required | The plugin ID, which appears in the callback URL. Prefix it with your module name to keep it unique. |
-| `label` | Required | The name in the report's row. |
+| `id` | Required | The plugin ID, which appears in the check URLs. Prefix it with your module name to keep it unique. |
+| `label` | Required | The name of the integration on the page. |
 | `description` | Empty | The text under the name. |
-| `weight` | `0` | The row order. Lower weights come first, and reports with the same weight sort by label. |
-| `useCallback` | `TRUE` | If `TRUE`, the row gets an `<iframe>` whose URL runs `callback()`. If `FALSE`, the callback URL returns 404 and the row keeps showing **Loading...**. |
-| `secureCallback` | `NULL` | If `TRUE`, the `<iframe>` URL uses HTTPS. If `FALSE`, it uses HTTP. If `NULL`, it uses the protocol of the report page. |
-| `libraries` | None | Asset libraries that the page attaches, such as `['my_module/api_report']`. Read [Scripts from report libraries](#scripts-from-report-libraries) before you add one. |
-| `deriver` | None | A deriver class that makes several reports from 1 class, such as 1 report per configured endpoint. |
+| `weight` | `0` | The order on the page. Lower weights come first, and integrations with the same weight sort by label. |
+| `https` | `NULL` | If `TRUE`, the check `<iframe>` URLs use HTTPS. If `FALSE`, they use HTTP. If `NULL`, they use the protocol of the report page. |
+| `libraries` | None | Asset libraries that the page attaches, such as `['my_module/api_report']`. Read [Scripts from integration libraries](#scripts-from-integration-libraries) before you add one. |
+| `deriver` | None | A deriver class that makes several integrations from 1 class, such as 1 integration per configured endpoint. |
 
-A report can also override the following methods:
+An integration implements `define()` and can also override the following methods:
 
 | Method | Default | Description |
 |---|---|---|
-| `access()` | `TRUE` | If `FALSE`, the page leaves the report out and the callback URL returns 403. |
+| `access()` | `TRUE` | If `FALSE`, the page leaves the integration out and its check URLs return 403. |
 | `build()` | Empty | A render array that the page shows below the table. |
-| `getLibraries()` | The `libraries` property | The libraries to attach, for a report that picks them at runtime. |
+| `getLibraries()` | The `libraries` property | The libraries to attach, for an integration that picks them at runtime. |
 
-To change the report of another module, implement `hook_integration_report_info_alter()`, as [integration_report.api.php](integration_report.api.php) shows.
+`IntegrationBase` autowires each constructor argument after the first 3 by its type, so an integration that needs a service adds it to its constructor and needs no `create()` method.
 
-### Report results
+To change the integration of another module, implement `hook_integration_report_info_alter()`, as [integration_report.api.php](integration_report.api.php) shows.
 
-Each row starts amber with **Loading...** in its **Result** column. The row changes after `callback()` returns:
+### Check settings
 
-| Result of `callback()` | Row | **Result** column |
+`$integration->check($id, $label)` returns a builder with the following methods:
+
+| Method | Default | Description |
 |---|---|---|
-| `success` is `TRUE` and the check takes under 10 seconds | Green | **OK** and the time |
-| `success` is `FALSE` | Red, with its messages open | **FAIL** and the time |
-| `success` is `TRUE` and the check takes 10 seconds or more | Amber | The time only |
+| `step($step)` | Required | Adds a step. Steps run in the order you add them. |
+| `description($text)` | Empty | The text under the check's label. |
+| `slowAfter($milliseconds)` | `10000` | The time from which a passing check shows as slow. |
+| `access($access)` | `TRUE` | If `FALSE`, the page leaves the check out and its URL returns 403. |
 
-Click a row to show or hide its messages.
+Check and step IDs use lowercase letters, digits and underscores. A check ID is unique within its integration, and a step ID within its check.
+
+### Results
+
+Each check row starts amber with **Loading...** in its **Result** column. The steps run in order, and the row changes after they finish:
+
+| Steps | Row | **Result** column |
+|---|---|---|
+| Every step passes in less than the slow time | Green | **OK** and the time |
+| Every step passes, but they take the slow time or longer | Amber | **SLOW** and the time |
+| A step fails | Red, with its messages open | **FAIL** and the time |
+
+After a step fails, the remaining steps of the check don't run, and the row lists them as **Skipped**. Click a row to show or hide its step results.
+
+### Group your checks
+
+- **1 integration per outside system** you depend on, such as Stripe, Salesforce or your single sign-on provider.
+- **1 check per thing that breaks on its own.** If a failure needs a different fix or a different person, it's a separate check, such as "Payments API" and "Webhooks".
+- **Steps follow a real request:** reach the service, sign in, do a real operation, then check the answer. Make each step test 1 thing, so the failed step names what broke.
 
 ### Examples
 
-[integration_report.api.php](integration_report.api.php) documents the attribute, the methods that a report implements and the alter hook. The Integration Report Example module in `modules/integration_report_example` holds 2 working reports. Enable it to see them on the page:
+[integration_report.api.php](integration_report.api.php) documents the attribute, the methods that an integration implements and the alter hook. The Integration Report Example module in `modules/integration_report_example` holds 2 working integrations. Enable it to see them on the page:
 
 ```bash
 drush pm:install integration_report_example
@@ -168,17 +210,18 @@ drush pm:install integration_report_example
 
 ### Upgrade from 2.x
 
-In 3.x, a report is a plugin instead of a tagged service. 3.x requires Drupal 11.5 or newer, which autowires plugin constructors. To move a 2.x report:
+In 3.x, an integration is a plugin instead of a tagged service, and it defines checks and steps instead of a `callback()` method. 3.x requires Drupal 11.5 or newer, which autowires plugin constructors. To move a 2.x report:
 
-1. Move the class into `src/Plugin/IntegrationReport/`, and change its namespace to `Drupal\my_module\Plugin\IntegrationReport`.
-2. Replace `info()` with an `#[IntegrationReport]` attribute. Add an `id`, and rename `name` to `label`, `use_callback` to `useCallback` and `secure_callback` to `secureCallback`.
-3. Change the constructor to take `array $configuration, string $plugin_id, mixed $plugin_definition` and then your own services. Pass the first 3 arguments to `parent::__construct()`, and remove the `TranslationInterface` and `RendererInterface` arguments.
-4. Delete the report's entry from the `services.yml` file of your module.
-5. Move the `priority` of the service tag to the `weight` of the attribute, with its sign flipped. In 2.x a higher priority came first, and in 3.x a lower weight comes first.
-6. Replace the `js` URL with a library in the `*.libraries.yml` file of your module, and list the library in `libraries`. For a script on another host, declare it in the library with `type: external`.
-7. Replace `statusPage()` with `build()`, which returns `['#markup' => $markup]` or another render array.
-8. Replace the `access` key of `info()` with an `access()` method.
-9. Update any code that builds the callback URL or reads the page markup. The URL and the `data-status-result` and `data-debug-result` attributes hold the plugin ID in place of the short class name.
+1. Move the class into `src/Plugin/Integration/`, change its namespace to `Drupal\my_module\Plugin\Integration`, and extend `IntegrationBase`.
+2. Replace `info()` with an `#[Integration]` attribute. Add an `id`, rename `name` to `label` and `secure_callback` to `https`, and remove `use_callback`.
+3. Replace `callback()` with `define()`. Turn each test that `callback()` ran into a step of a check, as [Write steps](#write-steps) shows. A message that `callback()` returned becomes the message of a step result.
+4. Change the constructor to take `array $configuration, string $plugin_id, mixed $plugin_definition` and then your own services. Pass the first 3 arguments to `parent::__construct()`, and remove the `TranslationInterface` and `RendererInterface` arguments.
+5. Delete the report's entry from the `services.yml` file of your module.
+6. Move the `priority` of the service tag to the `weight` of the attribute, with its sign flipped. In 2.x a higher priority came first, and in 3.x a lower weight comes first.
+7. Replace the `js` URL with a library in the `*.libraries.yml` file of your module, and list the library in `libraries`. For a script on another host, declare it in the library with `type: external`.
+8. Replace `statusPage()` with `build()`, which returns `['#markup' => $markup]` or another render array.
+9. Replace the `access` key of `info()` with an `access()` method.
+10. Update any code that builds a check URL or reads the page markup. The URL is `/admin/reports/integrations/{integration}/{check}`, and the `data-status-result` and `data-debug-result` attributes hold `{integration}/{check}`.
 
 A 2.x report before the move:
 
@@ -190,24 +233,30 @@ class MyApiReport extends IntegrationReportBase {
   }
 
   public function info(): array {
-    return ['name' => $this->t('My API'), 'js' => '/modules/custom/my_module/js/api.js'];
+    return ['name' => $this->t('My API')];
+  }
+
+  public function callback(): array {
+    $response = $this->httpClient->request('GET', 'https://api.example.com/health', ['http_errors' => FALSE]);
+
+    return ['success' => $response->getStatusCode() === 200];
   }
 
 }
 ```
 
-The same report in 3.x:
+The same integration in 3.x:
 
 ```php
-#[IntegrationReport(
+#[Integration(
   id: 'my_module_api',
   label: new TranslatableMarkup('My API'),
-  libraries: ['my_module/api_report'],
 )]
-class MyApiReport extends IntegrationReportBase {
+class MyApiIntegration extends IntegrationBase {
 
-  public function __construct(array $configuration, string $plugin_id, mixed $plugin_definition, protected ClientInterface $httpClient) {
-    parent::__construct($configuration, $plugin_id, $plugin_definition);
+  public function define(IntegrationBuilder $integration): void {
+    $integration->check('health', $this->t('Health endpoint'))
+      ->step(new HttpStatusStep('reachable', $this->t('API answers'), 'https://api.example.com/health'));
   }
 
 }
@@ -225,17 +274,17 @@ Report a vulnerability privately, as [SECURITY.md](SECURITY.md) describes.
 
 ### How the page handles report output
 
-A report's messages can hold text from the service it checks, such as an error from an API response. The page treats each part of a report's output as follows:
+A step's message can hold text from the service it checks, such as an error from an API response. The page treats each part of an integration's output as follows:
 
-- **Messages from `callback()`**: the callback page renders them as an item list, which escapes plain strings. The report page accepts the result only from its own origin. Before it inserts the messages, it keeps only list, text and link tags. On those tags, it keeps only the `href`, `title` and `class` attributes. It drops `script`, `style`, `iframe`, `object`, `embed` and form elements with their content, and removes links with a `data:`, `javascript:` or `vbscript:` URL.
-- **Report name and response time**: inserted as plain text.
-- **Exceptions from `callback()`**: logged with their full text. The page shows a generic failure message, because exception text can hold credentials or response data.
-- **Render array from `build()`**: rendered by Drupal, which filters a plain-string `#markup` with `Xss::filterAdmin()`. The filter removes `script`, `style` and `iframe` elements, `on*` and `style` attributes and `javascript:` URLs. The filter keeps tags such as `img` and `a`, so put text from the service you check in `#plain_text`, or escape it with `Html::escape()`. Drupal outputs a `Markup` object as it is, so wrap only your own markup in `Markup::create()`. To load a script for the report, use a library.
-- **Scripts from report libraries**: run on the page as they are. [Scripts from report libraries](#scripts-from-report-libraries) covers what a script can do.
+- **Step messages**: the check page renders the step results as an item list, which escapes plain-string messages. The report page accepts the result only from its own origin. Before it inserts the messages, it keeps only list, text and link tags. On those tags, it keeps only the `href`, `title` and `class` attributes. It drops `script`, `style`, `iframe`, `object`, `embed` and form elements with their content, and removes links with a `data:`, `javascript:` or `vbscript:` URL.
+- **Names, labels and time**: inserted as plain text.
+- **Exceptions from steps**: logged with their full text. The page shows a generic failure message, because exception text can hold credentials or response data.
+- **Render array from `build()`**: rendered by Drupal, which filters a plain-string `#markup` with `Xss::filterAdmin()`. The filter removes `script`, `style` and `iframe` elements, `on*` and `style` attributes and `javascript:` URLs. The filter keeps tags such as `img` and `a`, so put text from the service you check in `#plain_text`, or escape it with `Html::escape()`. Drupal outputs a `Markup` object as it is, so wrap only your own markup in `Markup::create()`. To load a script for the integration, use a library.
+- **Scripts from integration libraries**: run on the page as they are. [Scripts from integration libraries](#scripts-from-integration-libraries) covers what a script can do.
 
-### Scripts from report libraries
+### Scripts from integration libraries
 
-The browser runs the scripts of a report library on the report page with the session of the person viewing the report. That person holds the restricted **Access integration report** permission and is usually an administrator. The script can't read the session cookie, because Drupal marks it `HttpOnly`. It can still send requests as that person, such as submitting an administrator form or reading an administrator page.
+The browser runs the scripts of an integration library on the report page with the session of the person viewing the report. That person holds the restricted **Access integration report** permission and is usually an administrator. The script can't read the session cookie, because Drupal marks it `HttpOnly`. It can still send requests as that person, such as submitting an administrator form or reading an administrator page.
 
 When a library loads a script from a 3rd-party host, the vendor controls the script. If the vendor or its content delivery network (CDN) is compromised, the changed script runs on the report page, and Integration Report can't detect or filter it.
 
