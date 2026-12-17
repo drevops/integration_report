@@ -1,5 +1,5 @@
 name: Integration Report Example
-description: 'Example module to demonstrate how to implement a report class.'
+description: 'Example integrations for the Integration Report module.'
 type: module
 package: Other
 core_version_requirement: ^11.5 || ^12

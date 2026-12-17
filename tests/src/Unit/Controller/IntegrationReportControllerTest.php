@@ -6,20 +6,23 @@ namespace Drupal\Tests\integration_report\Unit\Controller;
 
 use Drupal\Component\Serialization\Json;
 use Drupal\Core\Logger\LoggerChannelFactoryInterface;
-use Psr\Log\LogLevel;
 use Drupal\Core\Render\Markup;
 use Drupal\Core\Render\RendererInterface;
 use Drupal\Core\Routing\UrlGeneratorInterface;
 use Drupal\integration_report\Controller\IntegrationReportController;
-use Drupal\integration_report\IntegrationReportInterface;
-use Drupal\integration_report\IntegrationReportPluginManagerInterface;
+use Drupal\integration_report\Definition\CheckDefinition;
+use Drupal\integration_report\IntegrationInterface;
+use Drupal\integration_report\IntegrationPluginManagerInterface;
+use Drupal\integration_report\Result\CheckResult;
+use Drupal\integration_report\Result\StepResult;
+use Drupal\integration_report\Runner\CheckRunnerInterface;
 use Drupal\Tests\UnitTestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
+use Psr\Log\LogLevel;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
-use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
@@ -39,7 +42,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
   protected LoggerInterface&MockObject $logger;
 
   /**
-   * Options that the URL generator received, keyed by report ID.
+   * Options that the URL generator received, keyed by 'integration/check'.
    *
    * @var array<string, array<string, mixed>>
    */
@@ -57,9 +60,10 @@ class IntegrationReportControllerTest extends UnitTestCase {
 
     $url_generator = $this->createMock(UrlGeneratorInterface::class);
     $url_generator->method('generateFromRoute')->willReturnCallback(function (string $route, array $parameters, array $options): string {
-      $this->urlOptions[$parameters['report_id']] = $options;
+      $key = $parameters['integration'] . '/' . $parameters['check'];
+      $this->urlOptions[$key] = $options;
 
-      return 'http://example.com/admin/reports/integrations/' . $parameters['report_id'];
+      return 'http://example.com/admin/reports/integrations/' . $key;
     });
 
     $container = new ContainerBuilder();
@@ -70,138 +74,165 @@ class IntegrationReportControllerTest extends UnitTestCase {
   }
 
   /**
-   * Test that jsCallback posts the report result to the parent window.
+   * Test that runCheck posts the check result to the parent window.
    */
-  public function testJsCallbackSuccess(): void {
-    $report = $this->createReport('report_a', ['callback' => ['success' => TRUE, 'messages' => ['First', 'Second']]]);
-    $manager = $this->createManager([], ['report_a' => $report]);
+  public function testRunCheckPostsResult(): void {
+    $check = $this->createCheck('api');
+    $integration = $this->createIntegration('stripe', ['checks' => [$check]]);
+    $result = new CheckResult('api', [
+      StepResult::pass('Reached.')->forStep('reachable', 'API answers', 40),
+      StepResult::pass()->forStep('auth', 'Key accepted', 2),
+    ], CheckDefinition::DEFAULT_SLOW_AFTER);
+
+    $runner = $this->createMock(CheckRunnerInterface::class);
+    $runner->expects($this->once())->method('run')->with($check)->willReturn($result);
 
     $renderer = $this->createMock(RendererInterface::class);
-    $renderer->expects($this->once())
-      ->method('renderInIsolation')
-      ->with($this->callback(fn(array $element): bool => $element['#theme'] === 'item_list' && $element['#items'] === ['First', 'Second']))
-      ->willReturn(Markup::create('<ul><li>First</li><li>Second</li></ul>'));
+    $renderer->expects($this->once())->method('renderInIsolation')->willReturnCallback(function (array $element): string {
+      $this->assertSame('item_list', $element['#theme']);
+      $this->assertCount(2, $element['#items']);
 
-    $controller = new IntegrationReportController($manager, $renderer);
-    $response = $controller->jsCallback('report_a');
+      return '<ul><li>rendered</li></ul>';
+    });
+
+    $controller = new IntegrationReportController($this->createManager(['stripe' => $integration]), $runner, $renderer);
+    $response = $controller->runCheck('stripe', 'api');
+    $content = (string) $response->getContent();
 
     $this->assertSame(200, $response->getStatusCode());
     $this->assertStringContainsString('no-cache', (string) $response->headers->get('Cache-Control'));
     $this->assertSame('no-cache', $response->headers->get('Pragma'));
     $this->assertSame('-1', $response->headers->get('Expires'));
+    $this->assertStringContainsString(', window.location.origin);', $content);
 
-    $payload = $this->extractPayload((string) $response->getContent());
-    $this->assertSame(['type', 'id', 'success', 'message', 'time'], array_keys($payload));
-    $this->assertSame('IntegrationReportHandler', $payload['type']);
-    $this->assertSame('report_a', $payload['id']);
-    $this->assertTrue($payload['success']);
-    $this->assertSame('<ul><li>First</li><li>Second</li></ul>', $payload['message']);
-    $this->assertIsInt($payload['time']);
-    $this->assertGreaterThanOrEqual(0, $payload['time']);
+    $payload = $this->extractPayload($content);
+    $this->assertSame(['type', 'id', 'status', 'message', 'time'], array_keys($payload));
+    $this->assertSame(IntegrationReportController::MESSAGE_TYPE, $payload['type']);
+    $this->assertSame('stripe/api', $payload['id']);
+    $this->assertSame('pass', $payload['status']);
+    $this->assertSame('<ul><li>rendered</li></ul>', $payload['message']);
+    $this->assertSame(42, $payload['time']);
   }
 
   /**
-   * Test how jsCallback normalizes the callback() result.
+   * Test that runCheck posts the status of the check result.
    *
-   * @param array<string, mixed> $result
-   *   The callback() result.
-   * @param bool $expected_success
-   *   The expected posted success.
-   * @param string $expected_message
-   *   The expected posted message.
-   *
-   * @dataProvider dataProviderJsCallbackNormalizesResult
+   * @param list<\Drupal\integration_report\Result\StepResult> $step_results
+   *   The step results.
+   * @param int $slow_after
+   *   The slow threshold of the check.
+   * @param string $expected
+   *   The posted status.
    */
-  #[DataProvider('dataProviderJsCallbackNormalizesResult')]
-  public function testJsCallbackNormalizesResult(array $result, bool $expected_success, string $expected_message): void {
-    $report = $this->createReport('report_a', ['callback' => $result]);
-    $manager = $this->createManager([], ['report_a' => $report]);
+  #[DataProvider('dataProviderRunCheckStatus')]
+  public function testRunCheckStatus(array $step_results, int $slow_after, string $expected): void {
+    $integration = $this->createIntegration('stripe', ['checks' => [$this->createCheck('api')]]);
+    $runner = $this->createMock(CheckRunnerInterface::class);
+    $runner->method('run')->willReturn(new CheckResult('api', $step_results, $slow_after));
 
-    $renderer = $this->createMock(RendererInterface::class);
-    $renderer->method('renderInIsolation')->willReturn(Markup::create('<ul><li>rendered</li></ul>'));
+    $controller = new IntegrationReportController($this->createManager(['stripe' => $integration]), $runner, $this->createMock(RendererInterface::class));
+    $payload = $this->extractPayload((string) $controller->runCheck('stripe', 'api')->getContent());
 
-    $controller = new IntegrationReportController($manager, $renderer);
-    $payload = $this->extractPayload((string) $controller->jsCallback('report_a')->getContent());
-
-    $this->assertSame(['type', 'id', 'success', 'message', 'time'], array_keys($payload), 'Extra result keys are not posted.');
-    $this->assertSame($expected_success, $payload['success']);
-    $this->assertSame($expected_message, $payload['message']);
+    $this->assertSame($expected, $payload['status']);
   }
 
   /**
-   * Data provider for testJsCallbackNormalizesResult().
+   * Data provider for testRunCheckStatus().
    *
-   * @return array<string, array<int, mixed>>
-   *   The callback() result, the expected success and the expected message.
+   * @return array<string, array{list<\Drupal\integration_report\Result\StepResult>, int, string}>
+   *   Step results, the slow threshold and the expected status.
    */
-  public static function dataProviderJsCallbackNormalizesResult(): array {
+  public static function dataProviderRunCheckStatus(): array {
     return [
-      'no messages key' => [['success' => TRUE], TRUE, ''],
-      'empty messages' => [['success' => TRUE, 'messages' => []], TRUE, ''],
-      'messages not an array' => [['success' => TRUE, 'messages' => 'text'], TRUE, ''],
-      'no success key' => [['messages' => ['m']], FALSE, '<ul><li>rendered</li></ul>'],
-      'truthy success' => [['success' => 1], TRUE, ''],
-      'falsy success' => [['success' => 0], FALSE, ''],
-      'extra keys' => [['success' => TRUE, 'class' => 'Other', 'type' => 'Forged'], TRUE, ''],
+      'all pass' => [[StepResult::pass()->forStep('a', 'A', 10)], 100, 'pass'],
+      'pass but slow' => [[StepResult::pass()->forStep('a', 'A', 100)], 100, 'slow'],
+      'failed step' => [[StepResult::fail()->forStep('a', 'A', 1), StepResult::skipped()->forStep('b', 'B', 0)], 100, 'fail'],
+      'slow failure' => [[StepResult::fail()->forStep('a', 'A', 500)], 100, 'fail'],
     ];
   }
 
   /**
-   * Test that an exception in callback() is logged and posted as a failure.
+   * Test that each step result renders as 1 escaped list item.
+   *
+   * @param \Drupal\integration_report\Result\StepResult $result
+   *   The step result.
+   * @param string $expected
+   *   The expected item markup.
+   * @param string $class
+   *   The expected status class of the item.
    */
-  public function testJsCallbackException(): void {
-    $report = $this->createReport('report_a', ['exception' => new \RuntimeException('Token abc123 rejected')]);
-    $manager = $this->createManager([], ['report_a' => $report]);
+  #[DataProvider('dataProviderRunCheckStepItems')]
+  public function testRunCheckStepItems(StepResult $result, string $expected, string $class): void {
+    $integration = $this->createIntegration('stripe', ['checks' => [$this->createCheck('api')]]);
+    $runner = $this->createMock(CheckRunnerInterface::class);
+    $runner->method('run')->willReturn(new CheckResult('api', [$result], CheckDefinition::DEFAULT_SLOW_AFTER));
 
-    $this->logger->expects($this->once())
-      ->method('log')
-      ->with(LogLevel::ERROR, $this->anything(), $this->callback(fn(array $variables): bool => $variables['@message'] === 'Token abc123 rejected'));
-
+    $items = [];
     $renderer = $this->createMock(RendererInterface::class);
-    $renderer->method('renderInIsolation')->willReturnCallback(fn(array $element): string => '<ul><li>' . implode('</li><li>', array_map(strval(...), $element['#items'])) . '</li></ul>');
+    $renderer->method('renderInIsolation')->willReturnCallback(function (array $element) use (&$items): string {
+      $items = $element['#items'];
 
-    $controller = new IntegrationReportController($manager, $renderer);
-    $response = $controller->jsCallback('report_a');
-    $payload = $this->extractPayload((string) $response->getContent());
+      return '';
+    });
 
-    $this->assertSame(200, $response->getStatusCode());
-    $this->assertFalse($payload['success']);
-    $this->assertStringContainsString('The check threw an exception.', $payload['message']);
-    $this->assertStringNotContainsString('abc123', $payload['message']);
+    $controller = new IntegrationReportController($this->createManager(['stripe' => $integration]), $runner, $renderer);
+    $controller->runCheck('stripe', 'api');
+
+    $this->assertCount(1, $items);
+    $this->assertSame($expected, (string) $items[0]['#markup']);
+    $this->assertSame(['integration-report-step', $class], $items[0]['#wrapper_attributes']['class']);
   }
 
   /**
-   * Test that the posted JSON cannot close the callback page script.
+   * Data provider for testRunCheckStepItems().
+   *
+   * @return array<string, array{\Drupal\integration_report\Result\StepResult, string, string}>
+   *   The step result, the expected item markup and the expected class.
    */
-  public function testJsCallbackEncodesScriptBreakout(): void {
-    $report = $this->createReport('report_a', ['callback' => ['success' => TRUE, 'messages' => ['x']]]);
-    $manager = $this->createManager([], ['report_a' => $report]);
+  public static function dataProviderRunCheckStepItems(): array {
+    $status = '<span class="integration-report-step-status">%s</span> ';
+
+    return [
+      'pass without message' => [StepResult::pass()->forStep('a', 'API answers', 12), sprintf($status, 'Passed') . 'API answers (12 ms)', 'integration-report-step-pass'],
+      'pass with empty message' => [StepResult::pass('')->forStep('a', 'API answers', 12), sprintf($status, 'Passed') . 'API answers (12 ms)', 'integration-report-step-pass'],
+      'fail with plain message' => [StepResult::fail('Got <b>500</b> & more')->forStep('a', 'API answers', 3), sprintf($status, 'Failed') . 'API answers (3 ms): Got &lt;b&gt;500&lt;/b&gt; &amp; more', 'integration-report-step-fail'],
+      'markup message' => [StepResult::pass(Markup::create('<em>fine</em>'))->forStep('a', 'API answers', 1), sprintf($status, 'Passed') . 'API answers (1 ms): <em>fine</em>', 'integration-report-step-pass'],
+      'skipped' => [StepResult::skipped('Not run.')->forStep('b', 'Key <accepted>', 0), sprintf($status, 'Skipped') . 'Key &lt;accepted&gt; (0 ms): Not run.', 'integration-report-step-skipped'],
+    ];
+  }
+
+  /**
+   * Test that the posted payload can't close the script element.
+   */
+  public function testRunCheckEncodesScriptBreakout(): void {
+    $integration = $this->createIntegration('stripe', ['checks' => [$this->createCheck('api')]]);
+    $runner = $this->createMock(CheckRunnerInterface::class);
+    $runner->method('run')->willReturn(new CheckResult('api', [StepResult::pass()->forStep('a', 'A', 1)], CheckDefinition::DEFAULT_SLOW_AFTER));
 
     $renderer = $this->createMock(RendererInterface::class);
     $renderer->method('renderInIsolation')->willReturn(Markup::create('</script><script>window.xss=1</script>'));
 
-    $controller = new IntegrationReportController($manager, $renderer);
-    $content = (string) $controller->jsCallback('report_a')->getContent();
+    $controller = new IntegrationReportController($this->createManager(['stripe' => $integration]), $runner, $renderer);
+    $content = (string) $controller->runCheck('stripe', 'api')->getContent();
 
     $this->assertSame(1, substr_count($content, '</script>'));
     $this->assertSame('</script><script>window.xss=1</script>', $this->extractPayload($content)['message']);
   }
 
   /**
-   * Test that jsCallback returns 400, escaped, and logs an unknown report ID.
-   *
-   * @dataProvider dataProviderJsCallbackUnknownReport
+   * Test that runCheck returns 400, escaped, and logs an unknown integration.
    */
-  #[DataProvider('dataProviderJsCallbackUnknownReport')]
-  public function testJsCallbackUnknownReport(string $report_id, string $expected, string $unexpected): void {
-    $manager = $this->createManager([], []);
-
+  #[DataProvider('dataProviderRunCheckUnknownIntegration')]
+  public function testRunCheckUnknownIntegration(string $integration_id, string $expected, string $unexpected): void {
     $this->logger->expects($this->once())
       ->method('warning')
-      ->with('Unable to find report @id in JS callback.', ['@id' => $report_id]);
+      ->with('Unable to find integration @id for a check.', ['@id' => $integration_id]);
 
-    $controller = new IntegrationReportController($manager, $this->createMock(RendererInterface::class));
-    $response = $controller->jsCallback($report_id);
+    $runner = $this->createMock(CheckRunnerInterface::class);
+    $runner->expects($this->never())->method('run');
+
+    $controller = new IntegrationReportController($this->createManager([]), $runner, $this->createMock(RendererInterface::class));
+    $response = $controller->runCheck($integration_id, 'api');
 
     $this->assertSame(400, $response->getStatusCode());
     $this->assertStringContainsString('no-cache', (string) $response->headers->get('Cache-Control'));
@@ -213,12 +244,12 @@ class IntegrationReportControllerTest extends UnitTestCase {
   }
 
   /**
-   * Data provider for testJsCallbackUnknownReport().
+   * Data provider for testRunCheckUnknownIntegration().
    *
    * @return array<string, array<int, string>>
-   *   Report ID, fragment expected and raw fragment rejected.
+   *   Integration ID, fragment expected and raw fragment rejected.
    */
-  public static function dataProviderJsCallbackUnknownReport(): array {
+  public static function dataProviderRunCheckUnknownIntegration(): array {
     return [
       'plain' => ['missing', 'missing', ''],
       'script tag' => ['<script>evil</script>', '&lt;script&gt;evil&lt;/script&gt;', '<script>'],
@@ -228,218 +259,289 @@ class IntegrationReportControllerTest extends UnitTestCase {
   }
 
   /**
-   * Test that jsCallback denies a report without access.
+   * Test that runCheck denies an integration or a check without access.
    */
-  public function testJsCallbackAccessDenied(): void {
-    $report = $this->createReport('report_a', ['access' => FALSE]);
-    $report->expects($this->never())->method('callback');
+  #[DataProvider('dataProviderRunCheckAccessDenied')]
+  public function testRunCheckAccessDenied(bool $integration_access, bool $check_access): void {
+    $integration = $this->createIntegration('stripe', ['access' => $integration_access, 'checks' => [$this->createCheck('api', $check_access)]]);
+    $runner = $this->createMock(CheckRunnerInterface::class);
+    $runner->expects($this->never())->method('run');
 
-    $controller = new IntegrationReportController($this->createManager([], ['report_a' => $report]), $this->createMock(RendererInterface::class));
+    $controller = new IntegrationReportController($this->createManager(['stripe' => $integration]), $runner, $this->createMock(RendererInterface::class));
 
     $this->expectException(AccessDeniedHttpException::class);
-    $controller->jsCallback('report_a');
+    $controller->runCheck('stripe', 'api');
   }
 
   /**
-   * Test that jsCallback returns 404 for a report without a callback.
-   */
-  public function testJsCallbackNotFoundWithoutCallback(): void {
-    $report = $this->createReport('report_a', ['usesCallback' => FALSE]);
-    $report->expects($this->never())->method('callback');
-
-    $controller = new IntegrationReportController($this->createManager([], ['report_a' => $report]), $this->createMock(RendererInterface::class));
-
-    $this->expectException(NotFoundHttpException::class);
-    $controller->jsCallback('report_a');
-  }
-
-  /**
-   * Test the static factory builds the controller from container services.
-   */
-  public function testCreate(): void {
-    $manager = $this->createMock(IntegrationReportPluginManagerInterface::class);
-    $manager->expects($this->once())->method('getReports')->willReturn([]);
-    $renderer = $this->createMock(RendererInterface::class);
-
-    $container = $this->createMock(ContainerInterface::class);
-    $container->method('get')->willReturnMap([
-      ['plugin.manager.integration_report', ContainerInterface::EXCEPTION_ON_INVALID_REFERENCE, $manager],
-      ['renderer', ContainerInterface::EXCEPTION_ON_INVALID_REFERENCE, $renderer],
-    ]);
-
-    $build = IntegrationReportController::create($container)->overview();
-
-    $this->assertSame([], $build['table']['#rows'], 'The controller reads reports from the injected manager.');
-  }
-
-  /**
-   * Test overview with no reports.
-   */
-  public function testOverviewEmpty(): void {
-    $controller = new IntegrationReportController($this->createManager([], []), $this->createMock(RendererInterface::class));
-    $build = $controller->overview();
-
-    $this->assertSame('table', $build['table']['#theme']);
-    $this->assertSame([], $build['table']['#rows']);
-    $this->assertSame(['integration-report-table'], $build['table']['#attributes']['class']);
-    $this->assertSame([], $build['reports']);
-    $this->assertSame(['integration_report/integration_report'], $build['#attached']['library']);
-  }
-
-  /**
-   * Test overview rows keep the manager order and skip denied reports.
-   */
-  public function testOverviewRows(): void {
-    $first = $this->createReport('first', ['label' => 'First <em>name</em>', 'description' => 'First & description', 'usesCallback' => FALSE]);
-    $denied = $this->createReport('denied', ['access' => FALSE]);
-    $denied->expects($this->never())->method('build');
-    $denied->expects($this->never())->method('getLibraries');
-    $second = $this->createReport('second', ['usesCallback' => FALSE]);
-
-    $controller = new IntegrationReportController($this->createManager(['first' => $first, 'denied' => $denied, 'second' => $second]), $this->createMock(RendererInterface::class));
-    $build = $controller->overview();
-
-    $rows = $build['table']['#rows'];
-    $this->assertCount(2, $rows);
-    $this->assertSame(['first', 'second'], array_column($rows, 'data-status-result'));
-    $this->assertSame(['warning'], $rows[0]['class']);
-    $this->assertSame('<strong>First &lt;em&gt;name&lt;/em&gt;</strong><br />First &amp; description', (string) $rows[0]['data'][1]['data']);
-    $this->assertSame('Loading...', (string) $rows[0]['data'][2]['data']);
-    $this->assertSame(['first', 'second'], array_keys($build['reports']));
-  }
-
-  /**
-   * Test overview adds a debug iframe only for reports that use a callback.
+   * Data provider for testRunCheckAccessDenied().
    *
-   * @dataProvider dataProviderOverviewDebugIframe
+   * @return array<string, array{bool, bool}>
+   *   The integration access and the check access.
    */
-  #[DataProvider('dataProviderOverviewDebugIframe')]
-  public function testOverviewDebugIframe(bool $uses_callback, ?bool $secure): void {
-    $report = $this->createReport('report_a', ['usesCallback' => $uses_callback, 'secure' => $secure, 'label' => 'A <b>report</b>']);
-
-    $controller = new IntegrationReportController($this->createManager(['report_a' => $report]), $this->createMock(RendererInterface::class));
-    $build = $controller->overview();
-
-    if (!$uses_callback) {
-      $this->assertArrayNotHasKey('debug', $build['reports']['report_a']);
-      $this->assertArrayNotHasKey('report_a', $this->urlOptions);
-
-      return;
-    }
-
-    $debug = $build['reports']['report_a']['debug'];
-    $this->assertSame('div', $debug['#tag']);
-    $this->assertSame(['integration-report-debug-result'], $debug['#attributes']['class']);
-    $this->assertSame('report_a', $debug['#attributes']['data-debug-result']);
-    $this->assertSame('Content debug for A &lt;b&gt;report&lt;/b&gt;', (string) $debug['title']['#value']);
-    $this->assertSame('iframe', $debug['iframe']['#tag']);
-    $this->assertSame('http://example.com/admin/reports/integrations/report_a', $debug['iframe']['#attributes']['src']);
-    $this->assertTrue($this->urlOptions['report_a']['absolute']);
-    $this->assertSame($secure, $this->urlOptions['report_a']['https']);
-  }
-
-  /**
-   * Data provider for testOverviewDebugIframe().
-   *
-   * @return array<string, array<int, bool|null>>
-   *   Whether the report uses a callback, and its secure callback setting.
-   */
-  public static function dataProviderOverviewDebugIframe(): array {
+  public static function dataProviderRunCheckAccessDenied(): array {
     return [
-      'no callback' => [FALSE, NULL],
-      'callback, page protocol' => [TRUE, NULL],
-      'callback, https' => [TRUE, TRUE],
-      'callback, http' => [TRUE, FALSE],
+      'integration denied' => [FALSE, TRUE],
+      'check denied' => [TRUE, FALSE],
+      'both denied' => [FALSE, FALSE],
     ];
   }
 
   /**
-   * Test overview places each report's build() output below the table.
+   * Test that runCheck returns 404 for an unknown check.
    */
-  public function testOverviewBuild(): void {
-    $with_build = $this->createReport('with_build', ['usesCallback' => FALSE, 'build' => ['#markup' => '<p>Footer</p>']]);
-    $without_build = $this->createReport('without_build', ['usesCallback' => FALSE]);
+  public function testRunCheckUnknownCheck(): void {
+    $integration = $this->createIntegration('stripe', ['checks' => [$this->createCheck('api')]]);
+    $runner = $this->createMock(CheckRunnerInterface::class);
+    $runner->expects($this->never())->method('run');
 
-    $controller = new IntegrationReportController($this->createManager(['with_build' => $with_build, 'without_build' => $without_build]), $this->createMock(RendererInterface::class));
-    $build = $controller->overview();
+    $controller = new IntegrationReportController($this->createManager(['stripe' => $integration]), $runner, $this->createMock(RendererInterface::class));
 
-    $this->assertSame(['#markup' => '<p>Footer</p>'], $build['reports']['with_build']['content']);
-    $this->assertSame([], $build['reports']['without_build']['content']);
+    $this->expectException(NotFoundHttpException::class);
+    $controller->runCheck('stripe', 'missing');
   }
 
   /**
-   * Test overview attaches the libraries of accessible reports once each.
+   * Test the factory autowires the controller from container services.
+   */
+  public function testCreate(): void {
+    $manager = $this->createMock(IntegrationPluginManagerInterface::class);
+    $manager->expects($this->once())->method('getIntegrations')->willReturn([]);
+
+    $container = \Drupal::getContainer();
+    $this->assertInstanceOf(ContainerBuilder::class, $container);
+    $container->set(IntegrationPluginManagerInterface::class, $manager);
+    $container->set(CheckRunnerInterface::class, $this->createMock(CheckRunnerInterface::class));
+    $container->set(RendererInterface::class, $this->createMock(RendererInterface::class));
+
+    $build = IntegrationReportController::create($container)->overview();
+
+    $this->assertSame([], $build['table']['#rows'], 'The controller reads integrations from the injected manager.');
+  }
+
+  /**
+   * Test overview with no integrations.
+   */
+  public function testOverviewEmpty(): void {
+    $build = $this->createController($this->createManager([]))->overview();
+
+    $this->assertSame('table', $build['table']['#theme']);
+    $this->assertSame([], $build['table']['#rows']);
+    $this->assertSame(['integration-report-table'], $build['table']['#attributes']['class']);
+    $this->assertSame([], $build['integrations']);
+    $this->assertSame(['integration_report/integration_report'], $build['#attached']['library']);
+  }
+
+  /**
+   * Test overview rows keep the manager order and skip denied items.
+   */
+  public function testOverviewRows(): void {
+    $first = $this->createIntegration('first', [
+      'label' => 'First <em>name</em>',
+      'description' => 'First & description',
+      'checks' => [
+        new CheckDefinition('api', 'API <b>check</b>', 'API & description', []),
+        $this->createCheck('denied_check', FALSE),
+        $this->createCheck('webhooks'),
+      ],
+    ]);
+    $denied = $this->createIntegration('denied', ['access' => FALSE, 'checks' => [$this->createCheck('api')]]);
+    $denied->expects($this->never())->method('getChecks');
+    $denied->expects($this->never())->method('build');
+    $denied->expects($this->never())->method('getLibraries');
+    $second = $this->createIntegration('second', ['checks' => [$this->createCheck('api')]]);
+
+    $build = $this->createController($this->createManager(['first' => $first, 'denied' => $denied, 'second' => $second]))->overview();
+    $rows = $build['table']['#rows'];
+
+    $this->assertCount(5, $rows);
+
+    $this->assertSame(['integration-report-integration'], $rows[0]['class']);
+    $this->assertSame('first', $rows[0]['data-integration']);
+    $this->assertSame(3, $rows[0]['data'][0]['colspan']);
+    $this->assertSame('<strong>First &lt;em&gt;name&lt;/em&gt;</strong><br />First &amp; description', (string) $rows[0]['data'][0]['data']);
+
+    $this->assertSame('first/api', $rows[1]['data-status-result']);
+    $this->assertSame(['warning'], $rows[1]['class']);
+    $this->assertSame('<strong>API &lt;b&gt;check&lt;/b&gt;</strong><br />API &amp; description', (string) $rows[1]['data'][1]['data']);
+    $this->assertSame('Loading...', (string) $rows[1]['data'][2]['data']);
+
+    $this->assertSame('first/webhooks', $rows[2]['data-status-result']);
+    $this->assertSame('second', $rows[3]['data-integration']);
+    $this->assertSame('second/api', $rows[4]['data-status-result']);
+
+    $this->assertSame(['first', 'second'], array_keys($build['integrations']));
+    $this->assertSame(['api', 'webhooks'], array_keys($build['integrations']['first']['checks']));
+  }
+
+  /**
+   * Test overview adds a frame per check with the integration's protocol.
+   */
+  #[DataProvider('dataProviderOverviewCheckFrame')]
+  public function testOverviewCheckFrame(?bool $https): void {
+    $integration = $this->createIntegration('stripe', ['https' => $https, 'label' => 'A <b>name</b>', 'checks' => [new CheckDefinition('api', 'API <i>check</i>', '', [])]]);
+
+    $build = $this->createController($this->createManager(['stripe' => $integration]))->overview();
+    $frame = $build['integrations']['stripe']['checks']['api'];
+
+    $this->assertSame('div', $frame['#tag']);
+    $this->assertSame(['integration-report-debug-result'], $frame['#attributes']['class']);
+    $this->assertSame('stripe/api', $frame['#attributes']['data-debug-result']);
+    $this->assertSame('Content debug for A &lt;b&gt;name&lt;/b&gt;: API &lt;i&gt;check&lt;/i&gt;', (string) $frame['title']['#value']);
+    $this->assertSame('iframe', $frame['iframe']['#tag']);
+    $this->assertSame('http://example.com/admin/reports/integrations/stripe/api', $frame['iframe']['#attributes']['src']);
+    $this->assertTrue($this->urlOptions['stripe/api']['absolute']);
+    $this->assertSame($https, $this->urlOptions['stripe/api']['https']);
+  }
+
+  /**
+   * Data provider for testOverviewCheckFrame().
+   *
+   * @return array<string, array{bool|null}>
+   *   The HTTPS setting of the integration.
+   */
+  public static function dataProviderOverviewCheckFrame(): array {
+    return [
+      'page protocol' => [NULL],
+      'https' => [TRUE],
+      'http' => [FALSE],
+    ];
+  }
+
+  /**
+   * Test overview places each integration's build() output below the table.
+   */
+  public function testOverviewBuild(): void {
+    $with_build = $this->createIntegration('with_build', ['build' => ['#markup' => '<p>Footer</p>']]);
+    $without_build = $this->createIntegration('without_build');
+
+    $build = $this->createController($this->createManager(['with_build' => $with_build, 'without_build' => $without_build]))->overview();
+
+    $this->assertSame(['#markup' => '<p>Footer</p>'], $build['integrations']['with_build']['content']);
+    $this->assertSame([], $build['integrations']['without_build']['content']);
+  }
+
+  /**
+   * Test overview attaches the libraries of accessible integrations once each.
    */
   public function testOverviewLibraries(): void {
-    $first = $this->createReport('first', ['usesCallback' => FALSE, 'libraries' => ['my_module/first', 'my_module/shared']]);
-    $second = $this->createReport('second', ['usesCallback' => FALSE, 'libraries' => ['my_module/shared']]);
-    $denied = $this->createReport('denied', ['access' => FALSE, 'libraries' => ['my_module/denied']]);
+    $first = $this->createIntegration('first', ['libraries' => ['my_module/first', 'my_module/shared']]);
+    $second = $this->createIntegration('second', ['libraries' => ['my_module/shared']]);
+    $denied = $this->createIntegration('denied', ['access' => FALSE, 'libraries' => ['my_module/denied']]);
 
-    $controller = new IntegrationReportController($this->createManager(['first' => $first, 'second' => $second, 'denied' => $denied]), $this->createMock(RendererInterface::class));
-    $build = $controller->overview();
+    $build = $this->createController($this->createManager(['first' => $first, 'second' => $second, 'denied' => $denied]))->overview();
 
     $this->assertSame(['integration_report/integration_report', 'my_module/first', 'my_module/shared'], $build['#attached']['library']);
   }
 
   /**
-   * Creates a mock report.
+   * Test overview reports an integration whose checks can't be loaded.
+   */
+  public function testOverviewBrokenIntegration(): void {
+    $broken = $this->createIntegration('broken', ['checks_exception' => new \LogicException('Check "api" has no steps.')]);
+    $broken->expects($this->never())->method('build');
+    $working = $this->createIntegration('working', ['checks' => [$this->createCheck('api')]]);
+
+    $this->logger->expects($this->once())
+      ->method('log')
+      ->with(LogLevel::ERROR, $this->anything(), $this->callback(static fn(array $context): bool => $context['@message'] === 'Check "api" has no steps.'));
+
+    $build = $this->createController($this->createManager(['broken' => $broken, 'working' => $working]))->overview();
+    $rows = $build['table']['#rows'];
+
+    $this->assertCount(4, $rows);
+    $this->assertSame('broken', $rows[0]['data-integration']);
+    $this->assertSame(['integration-report-message', 'error'], $rows[1]['class']);
+    $this->assertSame('The checks of this integration could not be loaded. The site log has the details.', (string) $rows[1]['data'][0]['data']);
+    $this->assertStringNotContainsString('no steps', (string) $rows[1]['data'][0]['data']);
+    $this->assertSame('working/api', $rows[3]['data-status-result']);
+    $this->assertArrayNotHasKey('broken', $build['integrations']);
+  }
+
+  /**
+   * Creates a controller with a runner and a renderer that are not used.
+   *
+   * @param \Drupal\integration_report\IntegrationPluginManagerInterface $manager
+   *   The integration plugin manager.
+   */
+  protected function createController(IntegrationPluginManagerInterface $manager): IntegrationReportController {
+    return new IntegrationReportController($manager, $this->createMock(CheckRunnerInterface::class), $this->createMock(RendererInterface::class));
+  }
+
+  /**
+   * Creates a check without steps.
+   *
+   * @param string $id
+   *   The check ID.
+   * @param bool $access
+   *   The check access.
+   */
+  protected function createCheck(string $id, bool $access = TRUE): CheckDefinition {
+    return new CheckDefinition($id, $id, '', [], CheckDefinition::DEFAULT_SLOW_AFTER, $access);
+  }
+
+  /**
+   * Creates a mock integration.
    *
    * @param string $id
    *   The plugin ID.
    * @param array<string, mixed> $settings
-   *   Overrides for 'label', 'description', 'access', 'usesCallback',
-   *   'secure', 'libraries', 'build', 'callback' and 'exception'.
+   *   Overrides for 'label', 'description', 'access', 'https', 'libraries',
+   *   'build', 'checks' and 'checks_exception'.
    *
-   * @return \Drupal\integration_report\IntegrationReportInterface&\PHPUnit\Framework\MockObject\MockObject
-   *   The report.
+   * @return \Drupal\integration_report\IntegrationInterface&\PHPUnit\Framework\MockObject\MockObject
+   *   The integration.
    */
-  protected function createReport(string $id, array $settings = []): IntegrationReportInterface&MockObject {
-    $report = $this->createMock(IntegrationReportInterface::class);
-    $report->method('getPluginId')->willReturn($id);
-    $report->method('label')->willReturn($settings['label'] ?? $id);
-    $report->method('getDescription')->willReturn($settings['description'] ?? '');
-    $report->method('access')->willReturn($settings['access'] ?? TRUE);
-    $report->method('usesCallback')->willReturn($settings['usesCallback'] ?? TRUE);
-    $report->method('isSecureCallback')->willReturn($settings['secure'] ?? NULL);
-    $report->method('getLibraries')->willReturn($settings['libraries'] ?? []);
-    $report->method('build')->willReturn($settings['build'] ?? []);
+  protected function createIntegration(string $id, array $settings = []): IntegrationInterface&MockObject {
+    $integration = $this->createMock(IntegrationInterface::class);
+    $integration->method('getPluginId')->willReturn($id);
+    $integration->method('label')->willReturn($settings['label'] ?? $id);
+    $integration->method('getDescription')->willReturn($settings['description'] ?? '');
+    $integration->method('access')->willReturn($settings['access'] ?? TRUE);
+    $integration->method('usesHttps')->willReturn($settings['https'] ?? NULL);
+    $integration->method('getLibraries')->willReturn($settings['libraries'] ?? []);
+    $integration->method('build')->willReturn($settings['build'] ?? []);
 
-    if (isset($settings['exception'])) {
-      $report->method('callback')->willThrowException($settings['exception']);
-    }
-    else {
-      $report->method('callback')->willReturn($settings['callback'] ?? ['success' => TRUE]);
+    if (isset($settings['checks_exception'])) {
+      $integration->method('getChecks')->willThrowException($settings['checks_exception']);
+
+      return $integration;
     }
 
-    return $report;
+    $checks = $settings['checks'] ?? [];
+    $integration->method('getChecks')->willReturn($checks);
+    $integration->method('getCheck')->willReturnCallback(static function (string $check_id) use ($checks): ?CheckDefinition {
+      foreach ($checks as $check) {
+        if ($check->id === $check_id) {
+          return $check;
+        }
+      }
+
+      return NULL;
+    });
+
+    return $integration;
   }
 
   /**
-   * Creates a mock report manager.
+   * Creates a mock integration plugin manager.
    *
-   * @param array<string, \Drupal\integration_report\IntegrationReportInterface> $reports
-   *   Reports that getReports() returns.
-   * @param array<string, \Drupal\integration_report\IntegrationReportInterface>|null $lookup
-   *   Reports that getReport() finds, or NULL to use $reports.
-   *
-   * @return \Drupal\integration_report\IntegrationReportPluginManagerInterface
-   *   The manager.
+   * @param array<string, \Drupal\integration_report\IntegrationInterface> $integrations
+   *   Integrations that getIntegrations() returns and getIntegration() finds.
    */
-  protected function createManager(array $reports, ?array $lookup = NULL): IntegrationReportPluginManagerInterface {
-    $lookup ??= $reports;
-
-    $manager = $this->createMock(IntegrationReportPluginManagerInterface::class);
-    $manager->method('getReports')->willReturn($reports);
-    $manager->method('getReport')->willReturnCallback(fn(string $id): ?IntegrationReportInterface => $lookup[$id] ?? NULL);
+  protected function createManager(array $integrations): IntegrationPluginManagerInterface {
+    $manager = $this->createMock(IntegrationPluginManagerInterface::class);
+    $manager->method('getIntegrations')->willReturn($integrations);
+    $manager->method('getIntegration')->willReturnCallback(static fn(string $id): ?IntegrationInterface => $integrations[$id] ?? NULL);
 
     return $manager;
   }
 
   /**
-   * Extracts the posted payload from the callback page.
+   * Extracts the posted payload from the check page.
    *
    * @param string $content
-   *   The callback page HTML.
+   *   The check page HTML.
    *
    * @return array<string, mixed>
    *   The decoded payload.

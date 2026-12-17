@@ -10,10 +10,6 @@
    * Integration Report helpers.
    */
   Drupal.IntegrationReport = Drupal.IntegrationReport || {
-    // A passing response that takes this many milliseconds or more stays in
-    // the 'warning' state.
-    FAILURE_THRESHOLD: 10000,
-
     // Tags allowed through sanitization.
     ALLOWED_TAGS: [
       'ul',
@@ -146,27 +142,25 @@
     },
 
     /**
-     * Update the status table with a status response.
+     * Update the status table with a check result.
      *
-     * @param {boolean} passed    - Whether the status is a pass or fail.
-     * @param {string}  reportId  - The plugin ID of the report the status
-     *                            response belongs to.
-     * @param {string}  message   - The messages returned by the report
-     *                            callback.
-     * @param {number}  time      - The amount of milliseconds it took to
-     *                            complete the callback.
+     * @param {string} status   - The check status: 'pass', 'slow' or 'fail'.
+     * @param {string} checkId  - The integration plugin ID and the check ID,
+     *                          joined by '/'.
+     * @param {string} message  - The step results, as an HTML list.
+     * @param {number} time     - The time the steps took, in milliseconds.
      */
-    statusReceived(passed, reportId, message, time) {
-      // Compare attribute values directly, so a plugin ID with selector or
-      // HTML special characters still matches its row.
-      const id = String(reportId);
+    statusReceived(status, checkId, message, time) {
+      // Compare attribute values directly, so an ID with selector or HTML
+      // special characters still matches its row.
+      const id = String(checkId);
       const statusRow = Array.from(
         document.querySelectorAll('[data-status-result]'),
       ).find((el) => el.dataset.statusResult === id);
       const statusDebug = Array.from(
         document.querySelectorAll('[data-debug-result]'),
       ).find((el) => el.dataset.debugResult === id);
-      let responseText = '';
+      let responseText;
 
       if (!statusRow) {
         return;
@@ -174,14 +168,16 @@
 
       statusRow.classList.add('status-report-complete');
 
-      if (time < this.FAILURE_THRESHOLD && passed) {
+      if (status === 'pass') {
         statusRow.classList.remove('warning');
         statusRow.classList.add('ok');
         if (statusDebug) {
           statusDebug.classList.remove('open');
         }
         responseText = 'OK';
-      } else if (!passed) {
+      } else if (status === 'slow') {
+        responseText = 'SLOW';
+      } else {
         statusRow.classList.remove('warning');
         statusRow.classList.add('error');
         responseText = 'FAIL';
@@ -224,7 +220,7 @@
       }
       if (e.data.type === 'IntegrationReportHandler') {
         Drupal.IntegrationReport.statusReceived(
-          e.data.success,
+          e.data.status,
           e.data.id,
           e.data.message,
           e.data.time,

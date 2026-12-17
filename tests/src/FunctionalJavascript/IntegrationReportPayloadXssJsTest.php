@@ -8,10 +8,10 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
 /**
- * Tests that script payloads in report data do not run on the report page.
+ * Tests that script payloads in integration data do not run on the report page.
  *
  * Each payload sets a window property when it runs. The data comes from the
- * checked service in a real report, so none of it may run.
+ * checked service in a real integration, so none of it may run.
  *
  * @group integration_report
  */
@@ -20,12 +20,12 @@ use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 class IntegrationReportPayloadXssJsTest extends IntegrationReportPayloadJsTestBase {
 
   /**
-   * Tests payloads in callback() messages.
+   * Tests payloads in step messages.
    *
    * Plain string messages are escaped by Twig. Markup messages reach the
    * page as HTML, and sanitizeHtml() strips them.
    */
-  public function testCallbackMessagePayloadsDoNotRun(): void {
+  public function testStepMessagePayloadsDoNotRun(): void {
     $markers = ['xssPlainImg', 'xssMarkupImg', 'xssMarkupScript', 'xssMarkupLink', 'xssMarkupDiv', 'xssMarkupSvg', 'xssBreakout'];
 
     $this->visitReportPage([
@@ -46,7 +46,7 @@ class IntegrationReportPayloadXssJsTest extends IntegrationReportPayloadJsTestBa
     $this->waitForMarkers($markers);
 
     $this->assertMarkersNotSet($markers);
-    $this->assertTrue($this->getSession()->evaluateScript('document.querySelector(\'iframe[src$="integration_report_test_payload"]\').contentWindow.xssBreakout === undefined'), 'Payload closing the callback page script did not run in the iframe.');
+    $this->assertTrue($this->getSession()->evaluateScript('document.querySelector(\'iframe[src$="integration_report_test_payload/payload"]\').contentWindow.xssBreakout === undefined'), 'Payload closing the check page script did not run in the iframe.');
 
     $message = static::PAYLOAD_ROW . ' .status-report-message';
     $text = (string) $this->getSession()->evaluateScript('document.querySelector(' . json_encode($message) . ').textContent');

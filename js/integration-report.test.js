@@ -164,7 +164,7 @@ describe('Drupal.IntegrationReport', function () {
 
     test('marks row as ok when passed and time below threshold', function () {
       setupRow('Test', true);
-      Drupal.IntegrationReport.statusReceived(true, 'Test', '<p>ok</p>', 120);
+      Drupal.IntegrationReport.statusReceived('pass', 'Test', '<p>ok</p>', 120);
 
       const row = document.querySelector('[data-status-result="Test"]');
       expect(row.classList.contains('ok')).toBe(true);
@@ -177,7 +177,7 @@ describe('Drupal.IntegrationReport', function () {
 
     test('closes the debug section on success', function () {
       setupRow('Test', true);
-      Drupal.IntegrationReport.statusReceived(true, 'Test', '', 50);
+      Drupal.IntegrationReport.statusReceived('pass', 'Test', '', 50);
 
       const debug = document.querySelector('[data-debug-result="Test"]');
       expect(debug.classList.contains('open')).toBe(false);
@@ -188,7 +188,7 @@ describe('Drupal.IntegrationReport', function () {
       const debug = document.querySelector('[data-debug-result="Test"]');
       debug.classList.remove('open');
 
-      Drupal.IntegrationReport.statusReceived(false, 'Test', 'oops', 75);
+      Drupal.IntegrationReport.statusReceived('fail', 'Test', 'oops', 75);
 
       const row = document.querySelector('[data-status-result="Test"]');
       expect(row.classList.contains('error')).toBe(true);
@@ -200,23 +200,35 @@ describe('Drupal.IntegrationReport', function () {
       expect(debug.classList.contains('open')).toBe(true);
     });
 
-    test('keeps row in warning state when time exceeds threshold', function () {
+    test('keeps row in warning state for a slow check', function () {
       setupRow('Test', false);
-      Drupal.IntegrationReport.statusReceived(
-        true,
-        'Test',
-        '',
-        Drupal.IntegrationReport.FAILURE_THRESHOLD + 1,
-      );
+      Drupal.IntegrationReport.statusReceived('slow', 'Test', '', 12000);
 
       const row = document.querySelector('[data-status-result="Test"]');
       expect(row.classList.contains('ok')).toBe(false);
+      expect(row.classList.contains('error')).toBe(false);
       expect(row.classList.contains('warning')).toBe(true);
+      expect(row.classList.contains('status-report-complete')).toBe(true);
+      expect(row.querySelector('.status-report-response').textContent).toBe(
+        'SLOW (12000ms)',
+      );
+    });
+
+    test.each([
+      ['an unknown status', 'maybe'],
+      ['no status', undefined],
+    ])('treats %s as a failure', function (name, status) {
+      setupRow('Test', false);
+      Drupal.IntegrationReport.statusReceived(status, 'Test', '', 5);
+
+      const row = document.querySelector('[data-status-result="Test"]');
+      expect(row.classList.contains('error')).toBe(true);
+      expect(row.classList.contains('ok')).toBe(false);
     });
 
     test('returns silently when target row is missing', function () {
       expect(function () {
-        Drupal.IntegrationReport.statusReceived(true, 'NotInDom', '', 100);
+        Drupal.IntegrationReport.statusReceived('pass', 'NotInDom', '', 100);
       }).not.toThrow();
     });
 
@@ -224,7 +236,7 @@ describe('Drupal.IntegrationReport', function () {
       setupRow('Test', false);
       expect(document.querySelector('.ajax-progress')).not.toBeNull();
 
-      Drupal.IntegrationReport.statusReceived(true, 'Test', '', 100);
+      Drupal.IntegrationReport.statusReceived('pass', 'Test', '', 100);
 
       expect(document.querySelector('.ajax-progress')).toBeNull();
     });
@@ -233,7 +245,7 @@ describe('Drupal.IntegrationReport', function () {
       setupRow('Test', false);
 
       Drupal.IntegrationReport.statusReceived(
-        true,
+        'pass',
         'Test',
         '<ul><li>safe</li></ul><script>window.xss=true</script>',
         100,
@@ -249,13 +261,14 @@ describe('Drupal.IntegrationReport', function () {
     });
   });
 
-  describe('statusReceived() report IDs', function () {
+  describe('statusReceived() check keys', function () {
     test.each([
       ['an ampersand', 'health&status'],
       ['quotes', `say"hi'there`],
-      ['angle brackets', '<b>report</b>'],
+      ['angle brackets', '<b>integration</b>/check'],
+      ['a slash', 'integration_a/check_b'],
       ['selector characters', 'a"] , [data-x="y'],
-    ])('matches a report ID with %s', function (name, reportId) {
+    ])('matches a check key with %s', function (name, reportId) {
       const row = document.createElement('div');
       row.setAttribute('data-status-result', reportId);
       row.className = 'warning';
@@ -266,7 +279,7 @@ describe('Drupal.IntegrationReport', function () {
       debug.className = 'open';
       document.body.append(row, debug);
 
-      Drupal.IntegrationReport.statusReceived(true, reportId, '', 10);
+      Drupal.IntegrationReport.statusReceived('pass', reportId, '', 10);
 
       expect(row.classList.contains('status-report-complete')).toBe(true);
       expect(debug.classList.contains('open')).toBe(false);
@@ -299,12 +312,12 @@ describe('Drupal.IntegrationReport', function () {
         false,
       ],
       ['a message of another type', { type: 'Other' }, false],
-      ['a result for an unknown report', { id: 'report_b' }, false],
+      ['a result for an unknown check', { id: 'report_b' }, false],
     ])('handles %s', function (name, overrides, expected) {
       const data = {
         type: 'IntegrationReportHandler',
         id: 'report_a',
-        success: true,
+        status: 'pass',
         message: '',
         time: 5,
         ...overrides,

@@ -7,19 +7,19 @@ namespace Drupal\integration_report;
 use Drupal\Core\Cache\CacheBackendInterface;
 use Drupal\Core\Extension\ModuleHandlerInterface;
 use Drupal\Core\Plugin\DefaultPluginManager;
-use Drupal\integration_report\Attribute\IntegrationReport;
+use Drupal\integration_report\Attribute\Integration;
 
 /**
- * Plugin manager for integration reports.
+ * Plugin manager for integrations.
  *
- * @see \Drupal\integration_report\Attribute\IntegrationReport
- * @see \Drupal\integration_report\IntegrationReportInterface
+ * @see \Drupal\integration_report\Attribute\Integration
+ * @see \Drupal\integration_report\IntegrationInterface
  * @see hook_integration_report_info_alter()
  */
-class IntegrationReportPluginManager extends DefaultPluginManager implements IntegrationReportPluginManagerInterface {
+class IntegrationPluginManager extends DefaultPluginManager implements IntegrationPluginManagerInterface {
 
   /**
-   * Constructs an IntegrationReportPluginManager.
+   * Constructs an IntegrationPluginManager.
    *
    * @param \Traversable<string, string> $namespaces
    *   Namespaces to search for plugins, keyed by namespace, with the path as
@@ -30,7 +30,7 @@ class IntegrationReportPluginManager extends DefaultPluginManager implements Int
    *   The module handler that invokes the alter hook.
    */
   public function __construct(\Traversable $namespaces, CacheBackendInterface $cache_backend, ModuleHandlerInterface $module_handler) {
-    parent::__construct('Plugin/IntegrationReport', $namespaces, $module_handler, IntegrationReportInterface::class, IntegrationReport::class);
+    parent::__construct('Plugin/Integration', $namespaces, $module_handler, IntegrationInterface::class, Integration::class);
 
     $this->alterInfo('integration_report_info');
     $this->setCacheBackend($cache_backend, 'integration_report_plugins');
@@ -39,35 +39,35 @@ class IntegrationReportPluginManager extends DefaultPluginManager implements Int
   /**
    * {@inheritdoc}
    */
-  public function getReports(): array {
+  public function getIntegrations(): array {
     $definitions = $this->getDefinitions();
 
     uasort($definitions, static::compareDefinitions(...));
 
-    $reports = [];
+    $integrations = [];
 
     foreach (array_keys($definitions) as $id) {
-      $report = $this->createInstance($id);
+      $integration = $this->createInstance($id);
 
-      if ($report instanceof IntegrationReportInterface) {
-        $reports[$id] = $report;
+      if ($integration instanceof IntegrationInterface) {
+        $integrations[$id] = $integration;
       }
     }
 
-    return $reports;
+    return $integrations;
   }
 
   /**
    * {@inheritdoc}
    */
-  public function getReport(string $id): ?IntegrationReportInterface {
+  public function getIntegration(string $id): ?IntegrationInterface {
     if (!$this->hasDefinition($id)) {
       return NULL;
     }
 
-    $report = $this->createInstance($id);
+    $integration = $this->createInstance($id);
 
-    return $report instanceof IntegrationReportInterface ? $report : NULL;
+    return $integration instanceof IntegrationInterface ? $integration : NULL;
   }
 
   /**

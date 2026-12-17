@@ -8,7 +8,7 @@ use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
- * Tests iframe-based integration report status flow.
+ * Tests the check frames of the example integrations.
  *
  * @group integration_report
  */
@@ -22,9 +22,18 @@ class IntegrationReportIframeJsTest extends IntegrationReportJsTestBase {
   protected static $modules = ['integration_report', 'integration_report_example'];
 
   /**
-   * Tests that the report page renders with iframes and receives postMessages.
+   * The check keys of the example integrations.
    */
-  public function testIframeStatusFlow(): void {
+  protected const CHECKS = [
+    'integration_report_example_site/home_page',
+    'integration_report_example_site/content_type',
+    'integration_report_example_library/reachable',
+  ];
+
+  /**
+   * Tests that each check frame posts its result to its row.
+   */
+  public function testCheckFrames(): void {
     $account = $this->drupalCreateUser(['access integration report']);
     $this->assertNotEmpty($account);
     $this->drupalLogin($account);
@@ -33,57 +42,38 @@ class IntegrationReportIframeJsTest extends IntegrationReportJsTestBase {
     $this->createAutoScreenshot();
 
     $page = $this->getSession()->getPage();
+    $this->assertNotNull($page->find('css', 'table.integration-report-table'), 'Integration report table is present.');
+    $this->assertCount(2, $page->findAll('css', 'tr.integration-report-integration'));
 
-    $table = $page->find('css', 'table.integration-report-table');
-    $this->assertNotNull($table, 'Integration report table is present.');
-
-    $row1 = $page->find('css', '[data-status-result="integration_report_example_1"]');
-    $row2 = $page->find('css', '[data-status-result="integration_report_example_2"]');
-    $this->assertNotNull($row1, 'Report row for Example 1 exists.');
-    $this->assertNotNull($row2, 'Report row for Example 2 exists.');
-
-    // A postMessage can resolve a row before this check runs.
-    $this->assertTrue($row1->hasClass('warning') || $row1->hasClass('ok') || $row1->hasClass('error'), 'Row 1 has a status class.');
-    $this->assertTrue($row2->hasClass('warning') || $row2->hasClass('ok') || $row2->hasClass('error'), 'Row 2 has a status class.');
-
-    $iframes = $page->findAll('css', '.integration-report-debug-result iframe');
-    $this->assertNotEmpty($iframes, 'Iframes are present on the page.');
-
-    $iframe_srcs = [];
-    foreach ($iframes as $iframe) {
-      $iframe_srcs[] = $iframe->getAttribute('src');
+    foreach (static::CHECKS as $key) {
+      $row = $page->find('css', '[data-status-result="' . $key . '"]');
+      $this->assertNotNull($row, sprintf('Row for %s exists.', $key));
+      // A postMessage can resolve a row before this check runs.
+      $this->assertTrue($row->hasClass('warning') || $row->hasClass('ok') || $row->hasClass('error'), sprintf('Row for %s has a status class.', $key));
+      $this->assertNotNull($page->find('css', '[data-debug-result="' . $key . '"] iframe[src$="/admin/reports/integrations/' . $key . '"]'), sprintf('Frame for %s exists.', $key));
     }
-    $this->assertNotEmpty(array_filter($iframe_srcs, fn(?string $src): bool => str_contains((string) $src, '/admin/reports/integrations/integration_report_example_1')));
-    $this->assertNotEmpty(array_filter($iframe_srcs, fn(?string $src): bool => str_contains((string) $src, '/admin/reports/integrations/integration_report_example_2')));
 
     // Rows get 'status-report-complete' when their postMessage arrives.
-    $this->assertJsCondition('document.querySelectorAll(".status-report-complete").length >= 2', 15000);
+    $this->assertJsCondition('document.querySelectorAll(".status-report-complete").length >= 3', 15000);
     $this->createAutoScreenshot();
 
-    $row1 = $page->find('css', '[data-status-result="integration_report_example_1"]');
-    $row2 = $page->find('css', '[data-status-result="integration_report_example_2"]');
-    $this->assertTrue($row1->hasClass('ok') || $row1->hasClass('error'), 'Row 1 resolved to ok or error.');
-    $this->assertTrue($row2->hasClass('ok') || $row2->hasClass('error'), 'Row 2 resolved to ok or error.');
+    foreach (static::CHECKS as $key) {
+      $row = $page->find('css', '[data-status-result="' . $key . '"]');
+      $this->assertTrue($row->hasClass('ok') || $row->hasClass('error') || $row->hasClass('warning'), sprintf('Row for %s resolved.', $key));
+      $this->assertStringContainsString('ms)', $row->find('css', '.status-report-response')->getText(), sprintf('Row for %s shows the time.', $key));
+      $this->assertNull($row->find('css', '.ajax-progress'), sprintf('Row for %s has no throbber.', $key));
+      $this->assertGreaterThanOrEqual(1, count($row->findAll('css', 'li.integration-report-step')), sprintf('Row for %s lists its steps.', $key));
+    }
 
-    $response1 = $row1->find('css', '.status-report-response')->getText();
-    $response2 = $row2->find('css', '.status-report-response')->getText();
-    $this->assertStringContainsString('ms)', $response1, 'Row 1 shows response time.');
-    $this->assertStringContainsString('ms)', $response2, 'Row 2 shows response time.');
+    $selector = json_encode('[data-status-result="' . static::CHECKS[0] . '"]');
+    $row = $page->find('css', '[data-status-result="' . static::CHECKS[0] . '"]');
 
-    $this->assertNull($row1->find('css', '.ajax-progress'), 'Row 1 throbber removed.');
-    $this->assertNull($row2->find('css', '.ajax-progress'), 'Row 2 throbber removed.');
-
-    $debug1 = $page->find('css', '[data-debug-result="integration_report_example_1"]');
-    $debug2 = $page->find('css', '[data-debug-result="integration_report_example_2"]');
-    $this->assertNotNull($debug1, 'Debug section for Example 1 exists.');
-    $this->assertNotNull($debug2, 'Debug section for Example 2 exists.');
-
-    // A JavaScript click avoids WebDriver compatibility issues with Drupal 10.
-    $this->assertFalse($row1->hasClass('open'), 'Row 1 is not open before click.');
-    $this->getSession()->executeScript('document.querySelector("[data-status-result=integration_report_example_1]").click()');
-    $this->assertTrue($row1->hasClass('open'), 'Row 1 is open after click.');
-    $this->getSession()->executeScript('document.querySelector("[data-status-result=integration_report_example_1]").click()');
-    $this->assertFalse($row1->hasClass('open'), 'Row 1 is closed after second click.');
+    // A JavaScript click avoids WebDriver compatibility issues.
+    $was_open = $row->hasClass('open');
+    $this->getSession()->executeScript('document.querySelector(' . $selector . ').click()');
+    $this->assertSame(!$was_open, $row->hasClass('open'), 'A click toggles the row.');
+    $this->getSession()->executeScript('document.querySelector(' . $selector . ').click()');
+    $this->assertSame($was_open, $row->hasClass('open'), 'A second click toggles it back.');
   }
 
 }
