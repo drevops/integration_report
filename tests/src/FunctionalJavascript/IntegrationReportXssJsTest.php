@@ -39,18 +39,18 @@ class IntegrationReportXssJsTest extends IntegrationReportJsTestBase {
       window.postMessage({
         type: 'IntegrationReportHandler',
         success: true,
-        class: 'IntegrationReportExample1',
+        id: 'integration_report_example_1',
         message: '<ul><li>Safe item</li></ul><img src="" onerror="window.xssExecuted=true"><script>window.xssExecuted=true</script>',
         time: 100
       }, window.location.origin);
     JS);
 
-    $this->assertJsCondition('document.querySelector("[data-status-result=IntegrationReportExample1]").classList.contains("status-report-complete")', 5000);
+    $this->assertJsCondition('document.querySelector("[data-status-result=integration_report_example_1]").classList.contains("status-report-complete")', 5000);
 
     $xss_executed = $this->getSession()->evaluateScript('window.xssExecuted === true');
     $this->assertFalse($xss_executed, 'XSS payload in message did not execute.');
 
-    $message_html = $this->getSession()->evaluateScript('document.querySelector("[data-status-result=IntegrationReportExample1] .status-report-message").innerHTML');
+    $message_html = $this->getSession()->evaluateScript('document.querySelector("[data-status-result=integration_report_example_1] .status-report-message").innerHTML');
     $this->assertStringNotContainsString('<img', $message_html, 'img tag was stripped.');
     $this->assertStringNotContainsString('<script', $message_html, 'script tag was stripped.');
     $this->assertStringNotContainsString('onerror', $message_html, 'Event handler was stripped.');
@@ -81,7 +81,7 @@ class IntegrationReportXssJsTest extends IntegrationReportJsTestBase {
         data: {
           type: 'IntegrationReportHandler',
           success: true,
-          class: 'IntegrationReportExample1',
+          id: 'integration_report_example_1',
           message: 'cross-origin-marker',
           time: 50
         }
@@ -89,15 +89,15 @@ class IntegrationReportXssJsTest extends IntegrationReportJsTestBase {
       window.postMessage({
         type: 'IntegrationReportHandler',
         success: true,
-        class: 'IntegrationReportExample1',
+        id: 'integration_report_example_1',
         message: 'same-origin-marker',
         time: 50
       }, window.location.origin);
     JS);
 
-    $this->assertJsCondition('document.querySelector("[data-status-result=IntegrationReportExample1] .status-report-message").textContent.includes("same-origin-marker")', 5000);
+    $this->assertJsCondition('document.querySelector("[data-status-result=integration_report_example_1] .status-report-message").textContent.includes("same-origin-marker")', 5000);
 
-    $response = $this->getSession()->evaluateScript('document.querySelector("[data-status-result=IntegrationReportExample1] .status-report-message").textContent');
+    $response = $this->getSession()->evaluateScript('document.querySelector("[data-status-result=integration_report_example_1] .status-report-message").textContent');
     $this->assertStringNotContainsString('cross-origin-marker', $response, 'Cross-origin message was rejected.');
   }
 
@@ -117,19 +117,19 @@ class IntegrationReportXssJsTest extends IntegrationReportJsTestBase {
       window.postMessage({
         type: 'IntegrationReportHandler',
         success: true,
-        class: 'IntegrationReportExample2',
+        id: 'integration_report_example_2',
         message: 'test',
         time: '<img src=x onerror="window.xssTime=true">'
       }, window.location.origin);
     JS);
 
-    $this->assertJsCondition('document.querySelector("[data-status-result=IntegrationReportExample2]").classList.contains("status-report-complete")', 5000);
+    $this->assertJsCondition('document.querySelector("[data-status-result=integration_report_example_2]").classList.contains("status-report-complete")', 5000);
 
     $xss_time = $this->getSession()->evaluateScript('window.xssTime === true');
     $this->assertFalse($xss_time, 'XSS payload in time did not execute.');
 
     // Verify the response text is safe (NaN for non-numeric time).
-    $response_text = $this->getSession()->evaluateScript('document.querySelector("[data-status-result=IntegrationReportExample2] .status-report-response").textContent');
+    $response_text = $this->getSession()->evaluateScript('document.querySelector("[data-status-result=integration_report_example_2] .status-report-response").textContent');
     $this->assertStringNotContainsString('<img', $response_text, 'Response text does not contain HTML.');
   }
 
@@ -149,15 +149,15 @@ class IntegrationReportXssJsTest extends IntegrationReportJsTestBase {
       window.postMessage({
         type: 'IntegrationReportHandler',
         success: true,
-        class: 'IntegrationReportExample1',
+        id: 'integration_report_example_1',
         message: '<div class="item-list"><ul><li>Check 1 <strong>passed</strong>.</li><li>Check 2 <em>warning</em>.</li></ul></div>',
         time: 50
       }, window.location.origin);
     JS);
 
-    $this->assertJsCondition('document.querySelector("[data-status-result=IntegrationReportExample1]").classList.contains("status-report-complete")', 5000);
+    $this->assertJsCondition('document.querySelector("[data-status-result=integration_report_example_1]").classList.contains("status-report-complete")', 5000);
 
-    $message_html = $this->getSession()->evaluateScript('document.querySelector("[data-status-result=IntegrationReportExample1] .status-report-message").innerHTML');
+    $message_html = $this->getSession()->evaluateScript('document.querySelector("[data-status-result=integration_report_example_1] .status-report-message").innerHTML');
 
     $this->assertStringContainsString('<ul>', $message_html, 'ul tag preserved.');
     $this->assertStringContainsString('<li>', $message_html, 'li tag preserved.');
@@ -183,18 +183,18 @@ class IntegrationReportXssJsTest extends IntegrationReportJsTestBase {
       window.postMessage({
         type: 'IntegrationReportHandler',
         success: true,
-        class: 'IntegrationReportExample2',
+        id: 'integration_report_example_2',
         message: '<ul onmouseover="window.xssEvent=true"><li onclick="window.xssEvent=true">Item</li></ul>',
         time: 50
       }, window.location.origin);
     JS);
 
-    $this->assertJsCondition('document.querySelector("[data-status-result=IntegrationReportExample2]").classList.contains("status-report-complete")', 5000);
+    $this->assertJsCondition('document.querySelector("[data-status-result=integration_report_example_2]").classList.contains("status-report-complete")', 5000);
 
     $xss_event = $this->getSession()->evaluateScript('window.xssEvent === true');
     $this->assertFalse($xss_event, 'Event handler XSS did not execute.');
 
-    $message_html = $this->getSession()->evaluateScript('document.querySelector("[data-status-result=IntegrationReportExample2] .status-report-message").innerHTML');
+    $message_html = $this->getSession()->evaluateScript('document.querySelector("[data-status-result=integration_report_example_2] .status-report-message").innerHTML');
     $this->assertStringNotContainsString('onmouseover', $message_html, 'onmouseover attribute stripped.');
     $this->assertStringNotContainsString('onclick', $message_html, 'onclick attribute stripped.');
     $this->assertStringContainsString('<ul>', $message_html, 'ul tag preserved.');

@@ -47,12 +47,31 @@ class IntegrationReportUsageJsTest extends IntegrationReportPayloadJsTestBase {
   }
 
   /**
-   * Tests that safe markup in messages and statusPage() is kept.
+   * Tests that an exception in the callback shows as a failure.
+   *
+   * The exception text stays out of the page and goes to the site log.
+   */
+  public function testCallbackException(): void {
+    $this->visitReportPage(['exception' => 'Secret token abc123 rejected.']);
+    $this->waitForPayloadResult();
+
+    $row = $this->getSession()->getPage()->find('css', static::PAYLOAD_ROW);
+    $this->assertNotNull($row);
+    $this->assertTrue($row->hasClass('error'));
+    $this->assertStringStartsWith('FAIL (', $row->find('css', '.status-report-response')->getText());
+
+    $message = $row->find('css', '.status-report-message')->getText();
+    $this->assertStringContainsString('The check threw an exception.', $message);
+    $this->assertStringNotContainsString('abc123', $message);
+  }
+
+  /**
+   * Tests that safe markup in messages and build() is kept.
    */
   public function testSafeMarkupIsKept(): void {
     $this->visitReportPage([
       'markup_messages' => ['<strong>Bold</strong> <a href="https://example.com/status">Status</a>'],
-      'status_page' => '<div class="status-page-safe">Safe <strong>footer</strong> <a href="https://example.com/footer">Footer link</a></div>',
+      'build_markup' => '<div class="status-page-safe">Safe <strong>footer</strong> <a href="https://example.com/footer">Footer link</a></div>',
     ]);
     $this->waitForPayloadResult();
 
@@ -64,10 +83,10 @@ class IntegrationReportUsageJsTest extends IntegrationReportPayloadJsTestBase {
   }
 
   /**
-   * Tests that the 'js' setting loads and runs the report script.
+   * Tests that a report library loads and runs on the report page.
    */
-  public function testJsSettingLoadsScript(): void {
-    $this->visitReportPage(['js' => 'marker.js']);
+  public function testLibraryLoadsScript(): void {
+    $this->visitReportPage(['library' => 'marker']);
 
     $this->assertJsCondition('window.integrationReportTestJsRan === true', 5000);
     $this->assertSame(1, $this->countElements('script[src*="integration_report_test/js/marker.js"]'));
@@ -80,11 +99,11 @@ class IntegrationReportUsageJsTest extends IntegrationReportPayloadJsTestBase {
     $this->visitReportPage(['access' => FALSE]);
 
     $this->assertSame(0, $this->countElements(static::PAYLOAD_ROW), 'Report without access has no row.');
-    $this->assertSame(0, $this->countElements('iframe[src$="IntegrationReportTestPayload"]'));
+    $this->assertSame(0, $this->countElements('iframe[src$="integration_report_test_payload"]'));
 
     $row = $this->getSession()->getPage()->find('css', static::BYSTANDER_ROW);
     $this->assertNotNull($row, 'Report without a callback has a row.');
-    $this->assertSame(0, $this->countElements('iframe[src$="IntegrationReportTestBystander"]'), 'Report without a callback has no iframe.');
+    $this->assertSame(0, $this->countElements('iframe[src$="integration_report_test_bystander"]'), 'Report without a callback has no iframe.');
     $this->assertTrue($row->hasClass('warning'));
     $this->assertSame('Loading...', $row->find('css', '.status-report-response')->getText());
   }

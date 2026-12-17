@@ -4,206 +4,70 @@ declare(strict_types=1);
 
 namespace Drupal\integration_report;
 
-use Drupal\Component\Serialization\Json;
-use Drupal\Core\Render\RendererInterface;
-use Drupal\Core\StringTranslation\StringTranslationTrait;
+use Drupal\Core\Plugin\ContainerFactoryPluginInterface;
+use Drupal\Core\Plugin\PluginBase;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
-use Drupal\Core\StringTranslation\TranslationInterface;
 
 /**
- * Base class for integration reports.
+ * Base class for integration report plugins.
  *
- * Report implementations extend this class.
+ * Reads the report settings from the plugin definition. The create() factory
+ * of PluginBase autowires the constructor arguments that follow the 3 plugin
+ * arguments.
  */
-abstract class IntegrationReportBase implements IntegrationReportInterface {
-
-  use IntegrationReportHelperTrait;
-  use StringTranslationTrait;
+abstract class IntegrationReportBase extends PluginBase implements IntegrationReportInterface, ContainerFactoryPluginInterface {
 
   /**
-   * Name of the report, set by info().
-   *
-   * @var string|\Drupal\Core\StringTranslation\TranslatableMarkup
+   * {@inheritdoc}
    */
-  protected mixed $name = '';
-
-  /**
-   * Description of the report, set by info().
-   *
-   * @var string|\Drupal\Core\StringTranslation\TranslatableMarkup
-   */
-  protected mixed $description = '';
-
-  /**
-   * Javascript file for the report, set by info().
-   */
-  protected ?string $js = NULL;
-
-  /**
-   * Whether to use the callback in the report, set by info().
-   */
-  protected bool $useCallback = TRUE;
-
-  /**
-   * Whether the status callback needs to be performed over https.
-   *
-   * If NULL, then the current protocol will be used.
-   */
-  protected ?bool $secureCallback = NULL;
-
-  /**
-   * Whether the status check is available in this environment.
-   */
-  protected bool $access = TRUE;
-
-  /**
-   * Populates the report properties from info().
-   *
-   * @throws \ReflectionException
-   */
-  public function __construct(TranslationInterface $translation, RendererInterface $renderer) {
-    $this->stringTranslation = $translation;
-    $this->renderer = $renderer;
-
-    $info = $this->info();
-
-    $this->name = $info['name'] ?? '';
-    $this->description = $info['description'] ?? '';
-    $this->js = $info['js'] ?? NULL;
-    $this->useCallback = $info['use_callback'] ?? TRUE;
-    $this->secureCallback = $info['secure_callback'] ?? NULL;
-    $this->access = $info['access'] ?? TRUE;
-  }
-
-  /**
-   * {@inheritDoc}
-   */
-  public function setName(string|TranslatableMarkup $name): void {
-    $this->name = $name;
-  }
-
-  /**
-   * {@inheritDoc}
-   */
-  public function getName(): string|TranslatableMarkup {
-    return $this->name;
-  }
-
-  /**
-   * {@inheritDoc}
-   */
-  public function setJs(string $js_path): void {
-    $this->js = $js_path;
-  }
-
-  /**
-   * {@inheritDoc}
-   */
-  public function getJs(): ?string {
-    return $this->js;
-  }
-
-  /**
-   * {@inheritDoc}
-   */
-  public function setDescription(string|TranslatableMarkup $description): void {
-    $this->description = $description;
-  }
-
-  /**
-   * {@inheritDoc}
-   */
-  public function getDescription(): string|TranslatableMarkup {
-    return $this->description;
-  }
-
-  /**
-   * {@inheritDoc}
-   */
-  public function setSecureCallback(?bool $secure_callback = NULL): void {
-    $this->secureCallback = $secure_callback;
-  }
-
-  /**
-   * {@inheritDoc}
-   */
-  public function isSecureCallback(): ?bool {
-    return $this->secureCallback;
-  }
-
-  /**
-   * {@inheritDoc}
-   */
-  public function setUseCallback(bool $use_callback): void {
-    $this->useCallback = $use_callback;
-  }
-
-  /**
-   * {@inheritDoc}
-   */
-  public function isUseCallback(): bool {
-    return $this->useCallback;
+  public function label(): string|TranslatableMarkup {
+    return $this->pluginDefinition['label'] ?? '';
   }
 
   /**
    * {@inheritdoc}
    */
-  public function setAccess(bool $access): void {
-    $this->access = $access;
+  public function getDescription(): string|TranslatableMarkup {
+    return $this->pluginDefinition['description'] ?? '';
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function getLibraries(): array {
+    return $this->pluginDefinition['libraries'] ?? [];
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function usesCallback(): bool {
+    return $this->pluginDefinition['useCallback'] ?? TRUE;
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function isSecureCallback(): ?bool {
+    return $this->pluginDefinition['secureCallback'] ?? NULL;
   }
 
   /**
    * {@inheritdoc}
    */
   public function access(): bool {
-    return $this->access;
+    return TRUE;
   }
 
   /**
    * {@inheritdoc}
-   *
-   * @throws \ReflectionException
-   * @throws \Exception
-   */
-  public function menuCallback(): string {
-    $start_time = round(microtime(TRUE) * 1000);
-    $results = $this->callback();
-    $results['time'] = round(microtime(TRUE) * 1000) - $start_time;
-
-    $results['class'] = static::getShortClassName($this);
-    // The type distinguishes report postMessages from other messages.
-    $results['type'] = 'IntegrationReportHandler';
-
-    if (isset($results['messages'])) {
-      $element = [
-        '#theme' => 'item_list',
-        '#items' => $results['messages'],
-        '#title' => '',
-        '#type' => 'ul',
-        '#attributes' => [],
-      ];
-      $results['message'] = $this->render($element);
-    }
-    else {
-      $results['message'] = '';
-    }
-
-    $encoded_js_result = Json::encode($results);
-
-    return '<!DOCTYPE html><head><script type="text/javascript">parent.postMessage(' . $encoded_js_result . ', window.location.origin);</script></head><body></body></html>';
-  }
-
-  /**
-   * {@inheritdoc}
-   *
-   * @throws \ReflectionException
    */
   public function callback(): array {
     return [
       'success' => FALSE,
       'messages' => [
-        $this->t('Specify a callback for status %class or set "use_callback" to FALSE in status info.', [
-          '%class' => static::getShortClassName($this),
+        $this->t('Implement callback() in the %id report or set "useCallback: FALSE" in its attribute.', [
+          '%id' => $this->getPluginId(),
         ]),
       ],
     ];
@@ -211,23 +75,9 @@ abstract class IntegrationReportBase implements IntegrationReportInterface {
 
   /**
    * {@inheritdoc}
-   *
-   * @throws \ReflectionException
    */
-  public function info(): array {
-    return [
-      'name' => $this->t('Missing info hook'),
-      'description' => $this->t('Please specify an info hook for status %class.', [
-        '%class' => static::getShortClassName($this),
-      ]),
-    ];
-  }
-
-  /**
-   * {@inheritdoc}
-   */
-  public function statusPage(): string {
-    return '';
+  public function build(): array {
+    return [];
   }
 
 }

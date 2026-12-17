@@ -149,20 +149,20 @@
      * Update the status table with a status response.
      *
      * @param {boolean} passed     - Whether the status is a pass or fail.
-     * @param {string}  className  - The name of the PHP class the status
+     * @param {string}  reportId   - The plugin ID of the report the status
      *                             response belongs to.
-     * @param {string}  message    - The messages returned by the status
-     *                             response class callback.
+     * @param {string}  message    - The messages returned by the report
+     *                             callback.
      * @param {number}  time       - The amount of milliseconds it took to
      *                             complete the callback.
      */
-    statusReceived(passed, className, message, time) {
-      const safeClassName = Drupal.checkPlain(String(className));
+    statusReceived(passed, reportId, message, time) {
+      const safeReportId = Drupal.checkPlain(String(reportId));
       const statusRow = document.querySelector(
-        `[data-status-result="${safeClassName}"]`,
+        `[data-status-result="${safeReportId}"]`,
       );
       const statusDebug = document.querySelector(
-        `[data-debug-result="${safeClassName}"]`,
+        `[data-debug-result="${safeReportId}"]`,
       );
       let responseText = '';
 
@@ -223,7 +223,7 @@
       if (e.data.type === 'IntegrationReportHandler') {
         Drupal.IntegrationReport.statusReceived(
           e.data.success,
-          e.data.class,
+          e.data.id,
           e.data.message,
           e.data.time,
         );

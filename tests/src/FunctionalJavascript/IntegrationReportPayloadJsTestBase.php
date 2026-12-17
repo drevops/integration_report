@@ -22,12 +22,12 @@ abstract class IntegrationReportPayloadJsTestBase extends IntegrationReportJsTes
   /**
    * Selector of the payload report row.
    */
-  protected const PAYLOAD_ROW = '[data-status-result="IntegrationReportTestPayload"]';
+  protected const PAYLOAD_ROW = '[data-status-result="integration_report_test_payload"]';
 
   /**
    * Selector of the bystander report row.
    */
-  protected const BYSTANDER_ROW = '[data-status-result="IntegrationReportTestBystander"]';
+  protected const BYSTANDER_ROW = '[data-status-result="integration_report_test_bystander"]';
 
   /**
    * Sets the payload, logs in and opens the report page.

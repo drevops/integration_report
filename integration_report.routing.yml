@@ -7,7 +7,7 @@ integration_report.overview:
     _permission: 'access integration report'
 
 integration_report.js_callback:
-  path: '/admin/reports/integrations/{report_class}'
+  path: '/admin/reports/integrations/{report_id}'
   defaults:
     _controller: '\Drupal\integration_report\Controller\IntegrationReportController::jsCallback'
     _title: 'Integration report JS callback'

@@ -33,9 +33,9 @@ class IntegrationReportTest extends BrowserTestBase {
   public function testIntegrationReport(): void {
     $this->drupalGet('/admin/reports/integrations');
     $this->assertSession()->statusCodeEquals(403);
-    $this->drupalGet('admin/reports/integrations/IntegrationReportExample1');
+    $this->drupalGet('admin/reports/integrations/integration_report_example_1');
     $this->assertSession()->statusCodeEquals(403);
-    $this->drupalGet('admin/reports/integrations/IntegrationReportExample2');
+    $this->drupalGet('admin/reports/integrations/integration_report_example_2');
     $this->assertSession()->statusCodeEquals(403);
 
     $acccount = $this->drupalCreateUser(['access integration report']);
@@ -50,17 +50,25 @@ class IntegrationReportTest extends BrowserTestBase {
     $this->assertSession()->pageTextContains('Report example 2');
     $this->assertSession()->pageTextContains('Report example 2 description - open browser developer tools and assert that the test string was posted');
 
-    $this->drupalGet('admin/reports/integrations/IntegrationReportExample1');
+    $this->assertSession()->elementsCount('css', 'tr[data-status-result]', 2);
+    $this->assertSession()->elementAttributeContains('css', 'tr[data-status-result]:first-child', 'data-status-result', 'integration_report_example_1');
+    $this->assertSession()->elementExists('css', 'iframe[src$="/admin/reports/integrations/integration_report_example_1"]');
+    $this->assertSession()->elementExists('css', 'iframe[src$="/admin/reports/integrations/integration_report_example_2"]');
+    $this->assertSession()->elementExists('css', 'script[src*="integration_report_example/js/integration-report-example.js"]');
+    $this->assertSession()->pageTextContains('Optional footer markup from the Report example 1');
+    $this->assertSession()->pageTextContains('Optional footer markup from the Report example 2');
+
+    $this->drupalGet('admin/reports/integrations/integration_report_example_1');
     $this->assertSession()->statusCodeEquals(200);
 
-    $this->drupalGet('admin/reports/integrations/IntegrationReportExample2');
+    $this->drupalGet('admin/reports/integrations/integration_report_example_2');
     $this->assertSession()->statusCodeEquals(200);
   }
 
   /**
-   * Test that the JS callback does not reflect an unknown class name as markup.
+   * Test that the JS callback does not reflect an unknown report ID as markup.
    */
-  public function testJsCallbackUnknownClassIsEscaped(): void {
+  public function testJsCallbackUnknownIdIsEscaped(): void {
     $account = $this->drupalCreateUser(['access integration report']);
     $this->assertNotEmpty($account);
     $this->drupalLogin($account);

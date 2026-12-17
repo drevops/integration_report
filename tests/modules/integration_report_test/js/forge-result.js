@@ -4,7 +4,7 @@ window.addEventListener('load', () => {
     {
       type: 'IntegrationReportHandler',
       success: true,
-      class: 'IntegrationReportTestBystander',
+      id: 'integration_report_test_bystander',
       message: 'Forged by the report script',
       time: 1,
     },
