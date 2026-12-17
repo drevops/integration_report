@@ -64,9 +64,21 @@ To add a report that checks an API endpoint from your module `my_module`:
 
    namespace Drupal\my_module;
 
+   use Drupal\Core\Render\RendererInterface;
+   use Drupal\Core\StringTranslation\TranslationInterface;
    use Drupal\integration_report\IntegrationReportBase;
+   use GuzzleHttp\ClientInterface;
+   use GuzzleHttp\Exception\GuzzleException;
 
    class MyApiReport extends IntegrationReportBase {
+
+     public function __construct(
+       TranslationInterface $translation,
+       RendererInterface $renderer,
+       protected ClientInterface $httpClient,
+     ) {
+       parent::__construct($translation, $renderer);
+     }
 
      public function info(): array {
        return [
@@ -77,8 +89,17 @@ To add a report that checks an API endpoint from your module `my_module`:
 
      public function callback(): array {
        $url = 'https://api.example.com/health';
-       $options = ['http_errors' => FALSE];
-       $response = \Drupal::httpClient()->get($url, $options);
+
+       try {
+         $response = $this->httpClient->request('GET', $url, ['http_errors' => FALSE]);
+       }
+       catch (GuzzleException $exception) {
+         return [
+           'success' => FALSE,
+           'messages' => [$this->t('The request failed: @message', ['@message' => $exception->getMessage()])],
+         ];
+       }
+
        $code = $response->getStatusCode();
 
        return [
@@ -90,15 +111,15 @@ To add a report that checks an API endpoint from your module `my_module`:
    }
    ```
 
-   Replace `https://api.example.com/health` with the URL of your endpoint. `info()` sets the report's settings, and `callback()` runs the check.
+   Replace `https://api.example.com/health` with the URL of your endpoint. `info()` sets the report's settings, and `callback()` runs the check. Catch the exceptions your check can throw: an exception in `callback()` leaves the row on **Loading...**.
 
-2. Register the class in `my_module.services.yml`. Pass the 2 services that `IntegrationReportBase` requires, and tag the service with `integration_report`:
+2. Register the class in `my_module.services.yml`. Pass the 2 services that `IntegrationReportBase` requires and the HTTP client, and tag the service with `integration_report`:
 
    ```yaml
    services:
      my_module.my_api_report:
        class: Drupal\my_module\MyApiReport
-       arguments: ['@string_translation', '@renderer']
+       arguments: ['@string_translation', '@renderer', '@http_client']
        tags:
          - { name: integration_report }
    ```
@@ -113,7 +134,7 @@ To add a report that checks an API endpoint from your module `my_module`:
 
 4. Open `/admin/reports/integrations`. Confirm that the **My API** row shows **OK** and the response time.
 
-`callback()` returns 2 keys: `success` is a boolean, and `messages` is a list of strings or `$this->t()` values that the row shows. To add markup below the table, return it as a string from `statusPage()`.
+`callback()` returns 2 keys: `success` is a boolean, and `messages` is a list of strings or `$this->t()` values that the row shows. To add markup below the table, return it as a string from `statusPage()`. That markup isn't escaped, so escape any text from the service you check, for example with `Html::escape()`, before you add it.
 
 ### Report settings
 
