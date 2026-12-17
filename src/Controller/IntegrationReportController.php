@@ -128,8 +128,7 @@ class IntegrationReportController extends ControllerBase {
 
       $output = $report->statusPage();
 
-      // The output can carry text from the checked service, so it is
-      // filtered. The script tag and iframe above are built here and are not.
+      // Report markup may include text from the checked service.
       if ($output !== '') {
         $suffix .= Xss::filterAdmin($output);
       }
@@ -164,8 +163,8 @@ class IntegrationReportController extends ControllerBase {
       ];
     }
 
-    // Each part is escaped or filtered above. Marking the suffix safe stops
-    // the renderer from filtering it again, which would strip the script tags.
+    // Every part is already escaped or filtered. Without the safe mark, the
+    // renderer would strip the report script tags.
     $table['#suffix'] = Markup::create($suffix);
 
     return $table;
