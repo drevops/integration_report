@@ -265,6 +265,25 @@ describe('Drupal.IntegrationReport', function () {
       );
     });
 
+    test('returns a fast pass to warning when a slow pass follows', function () {
+      setupRow('Test', false);
+
+      Drupal.IntegrationReport.statusReceived(true, 'Test', '', 5);
+      Drupal.IntegrationReport.statusReceived(
+        true,
+        'Test',
+        '',
+        Drupal.IntegrationReport.FAILURE_THRESHOLD,
+      );
+
+      const row = document.querySelector('[data-status-result="Test"]');
+      expect(row.classList.contains('ok')).toBe(false);
+      expect(row.classList.contains('warning')).toBe(true);
+      expect(row.querySelector('.status-report-response').textContent).toBe(
+        ` (${Drupal.IntegrationReport.FAILURE_THRESHOLD}ms)`,
+      );
+    });
+
     test('replaces a pass when a failing result follows', function () {
       setupRow('Test', false);
 

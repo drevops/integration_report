@@ -198,6 +198,9 @@
         if (statusDebug) {
           statusDebug.classList.add('open');
         }
+      } else {
+        statusRow.classList.remove('ok');
+        statusRow.classList.add('warning');
       }
 
       responseText += ` (${Number(time)}ms)`;
