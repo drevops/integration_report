@@ -1,0 +1,8 @@
+name: Integration Report Test
+description: 'Test reports for the Integration Report module.'
+type: module
+package: Testing
+hidden: true
+core_version_requirement: ^11.4 || ^12
+dependencies:
+  - integration_report:integration_report

@@ -1,0 +1,8 @@
+services:
+  integration_report_test.status_page:
+    class: Drupal\integration_report_test\IntegrationReportStatusPageTest
+    arguments:
+      - '@string_translation'
+      - '@renderer'
+    tags:
+      - { name: integration_report }
