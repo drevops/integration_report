@@ -1,0 +1,17 @@
+services:
+  integration_report_test.payload:
+    class: Drupal\integration_report_test\IntegrationReportTestPayload
+    arguments:
+      - '@string_translation'
+      - '@renderer'
+      - '@state'
+      - '@extension.list.module'
+    tags:
+      - { name: integration_report }
+  integration_report_test.bystander:
+    class: Drupal\integration_report_test\IntegrationReportTestBystander
+    arguments:
+      - '@string_translation'
+      - '@renderer'
+    tags:
+      - { name: integration_report }

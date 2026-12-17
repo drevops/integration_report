@@ -6,6 +6,7 @@ namespace Drupal\Tests\integration_report\Unit\Controller;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
+use Drupal\Component\Render\MarkupInterface;
 use Drupal\Core\Logger\LoggerChannelFactoryInterface;
 use Drupal\Core\Path\PathValidatorInterface;
 use Drupal\Core\Render\Markup;
@@ -296,14 +297,24 @@ class IntegrationReportControllerTest extends UnitTestCase {
   }
 
   /**
-   * Test overview appends report statusPage() markup to the table suffix.
+   * Test overview filters report statusPage() markup into the table suffix.
+   *
+   * @param string $markup
+   *   The markup that statusPage() returns.
+   * @param array<int, string> $expected
+   *   Strings the suffix contains.
+   * @param array<int, string> $unexpected
+   *   Strings the suffix does not contain.
+   *
+   * @dataProvider dataProviderOverviewFiltersStatusPageMarkup
    */
-  public function testOverviewAppendsStatusPageMarkup(): void {
+  #[DataProvider('dataProviderOverviewFiltersStatusPageMarkup')]
+  public function testOverviewFiltersStatusPageMarkup(string $markup, array $expected, array $unexpected): void {
     $report = $this->createMock(IntegrationReportInterface::class);
     $report->method('access')->willReturn(TRUE);
     $report->method('getJs')->willReturn(NULL);
     $report->method('isUseCallback')->willReturn(FALSE);
-    $report->method('statusPage')->willReturn('<div class="custom-marker">extra</div>');
+    $report->method('statusPage')->willReturn($markup);
     $report->method('getName')->willReturn('Status Page Report');
     $report->method('getDescription')->willReturn('Has status page');
 
@@ -313,8 +324,97 @@ class IntegrationReportControllerTest extends UnitTestCase {
     $controller = new IntegrationReportController($manager, $this->createMock(RendererInterface::class));
     $table = $controller->overview();
 
-    $this->assertStringContainsString('custom-marker', (string) $table['#suffix']);
-    $this->assertStringContainsString('extra', (string) $table['#suffix']);
+    $suffix = (string) $table['#suffix'];
+
+    foreach ($expected as $string) {
+      $this->assertStringContainsString($string, $suffix);
+    }
+
+    foreach ($unexpected as $string) {
+      $this->assertStringNotContainsString($string, $suffix);
+    }
+  }
+
+  /**
+   * Data provider for testOverviewFiltersStatusPageMarkup().
+   *
+   * @return array<string, array{string, array<int, string>, array<int, string>}>
+   *   The statusPage() markup, and the strings the suffix does and does not
+   *   contain.
+   */
+  public static function dataProviderOverviewFiltersStatusPageMarkup(): array {
+    return [
+      'plain markup' => ['<div class="custom-marker">extra <strong>bold</strong></div>', ['<div class="custom-marker">extra <strong>bold</strong></div>'], []],
+      'link' => ['<a href="https://example.com/status">Status</a>', ['<a href="https://example.com/status">Status</a>'], []],
+      'script element' => ['<div>before</div><script>window.xss = 1;</script>', ['<div>before</div>'], ['<script']],
+      'script element with src' => ['<script src="https://attacker.example/x.js"></script>', [], ['<script', 'attacker.example']],
+      'event attribute' => ['<img src="/logo.png" onerror="window.xss = 1">', ['<img src="/logo.png"'], ['onerror']],
+      'event attribute on allowed tag' => ['<div onmouseover="window.xss = 1">hover</div>', ['<div>hover</div>'], ['onmouseover']],
+      'javascript url' => ['<a href="javascript:window.xss = 1">link</a>', ['link'], ['javascript:']],
+      'iframe' => ['<iframe src="https://attacker.example"></iframe>', [], ['<iframe']],
+      'style element' => ['<style>body { display: none; }</style>', [], ['<style']],
+      'style attribute' => ['<div style="display: none">hidden</div>', ['<div>hidden</div>'], ['style=']],
+      'form' => ['<form action="https://attacker.example"><input name="q"></form>', [], ['<form', '<input']],
+      'escaped text' => ['<p>&lt;script&gt;</p>', ['<p>&lt;script&gt;</p>'], ['<script']],
+    ];
+  }
+
+  /**
+   * Test overview keeps the module-built script and iframe outside the filter.
+   */
+  public function testOverviewFiltersOnlyStatusPageMarkup(): void {
+    $report = $this->createMock(IntegrationReportInterface::class);
+    $report->method('access')->willReturn(TRUE);
+    $report->method('getJs')->willReturn('/modules/example/js/example.js');
+    $report->method('isUseCallback')->willReturn(TRUE);
+    $report->method('isSecureCallback')->willReturn(FALSE);
+    $report->method('statusPage')->willReturn('<div class="custom-marker">extra</div><script>window.xss = 1;</script><iframe src="https://attacker.example"></iframe>');
+    $report->method('getName')->willReturn('Mixed Report');
+    $report->method('getDescription')->willReturn('Has script, iframe and status page');
+
+    $manager = $this->createMock(IntegrationReportManagerInterface::class);
+    $manager->method('getReports')->willReturn([$report]);
+
+    $renderer = $this->createMock(RendererInterface::class);
+    $renderer->method('render')->willReturn(Markup::create('<script type="text/javascript" src="/modules/example/js/example.js"></script>'));
+
+    $controller = new IntegrationReportController($manager, $renderer);
+    $table = $controller->overview();
+
+    $suffix = (string) $table['#suffix'];
+    $this->assertStringContainsString('<script type="text/javascript" src="/modules/example/js/example.js"></script>', $suffix);
+    $this->assertStringContainsString('<iframe src="/admin/reports/integrations/', $suffix);
+    $this->assertStringContainsString('<div class="custom-marker">extra</div>', $suffix);
+    $this->assertSame(1, substr_count($suffix, '<script'));
+    $this->assertSame(1, substr_count($suffix, '<iframe'));
+    $this->assertStringNotContainsString('attacker.example', $suffix);
+  }
+
+  /**
+   * Test overview collects the markup of every report into 1 suffix.
+   */
+  public function testOverviewCollectsStatusPageMarkupOfEveryReport(): void {
+    $reports = [];
+
+    foreach (['first', 'second'] as $name) {
+      $report = $this->createMock(IntegrationReportInterface::class);
+      $report->method('access')->willReturn(TRUE);
+      $report->method('getJs')->willReturn(NULL);
+      $report->method('isUseCallback')->willReturn(FALSE);
+      $report->method('statusPage')->willReturn('<div class="marker-' . $name . '">' . $name . '</div>');
+      $report->method('getName')->willReturn($name);
+      $report->method('getDescription')->willReturn($name);
+      $reports[] = $report;
+    }
+
+    $manager = $this->createMock(IntegrationReportManagerInterface::class);
+    $manager->method('getReports')->willReturn($reports);
+
+    $controller = new IntegrationReportController($manager, $this->createMock(RendererInterface::class));
+    $table = $controller->overview();
+
+    $this->assertInstanceOf(MarkupInterface::class, $table['#suffix']);
+    $this->assertSame('<div class="marker-first">first</div><div class="marker-second">second</div>', (string) $table['#suffix']);
   }
 
   /**

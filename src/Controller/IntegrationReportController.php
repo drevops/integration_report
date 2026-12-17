@@ -7,7 +7,9 @@ namespace Drupal\integration_report\Controller;
 use Drupal\integration_report\IntegrationReportInterface;
 use Drupal\Component\Render\FormattableMarkup;
 use Drupal\Component\Utility\Html;
+use Drupal\Component\Utility\Xss;
 use Drupal\Core\Controller\ControllerBase;
+use Drupal\Core\Render\Markup;
 use Drupal\Core\Render\RendererInterface;
 use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\Core\Url;
@@ -58,6 +60,8 @@ class IntegrationReportController extends ControllerBase {
    *
    * Each accessible report gets a row. A report that uses a callback also
    * gets an iframe below the table, which loads jsCallback() for the report.
+   * The statusPage() markup of each report goes below the table after
+   * Xss::filterAdmin().
    *
    * @return array<mixed>
    *   A render array as expected by
@@ -84,6 +88,8 @@ class IntegrationReportController extends ControllerBase {
       ],
     ];
 
+    $suffix = '';
+
     foreach ($this->reportManager->getReports() as $report) {
       $class_name = static::getShortClassName($report);
 
@@ -103,7 +109,7 @@ class IntegrationReportController extends ControllerBase {
             'src' => $report->getJs(),
           ],
         ];
-        $table['#suffix'] .= static::render($script);
+        $suffix .= static::render($script);
       }
 
       // Each callback runs in an iframe below the table.
@@ -113,7 +119,7 @@ class IntegrationReportController extends ControllerBase {
           'https' => $report->isSecureCallback(),
         ];
         $iframe_url = Url::fromUserInput('/admin/reports/integrations/' . $class_name, $url_attributes);
-        $table['#suffix'] .= new FormattableMarkup('<div class="integration-report-debug-result" data-debug-result="@class_name"><strong>Content debug for @report_name</strong><br/><iframe src="@iframe_url"></iframe></div>', [
+        $suffix .= new FormattableMarkup('<div class="integration-report-debug-result" data-debug-result="@class_name"><strong>Content debug for @report_name</strong><br/><iframe src="@iframe_url"></iframe></div>', [
           '@class_name' => $class_name,
           '@report_name' => $report->getName(),
           '@iframe_url' => $iframe_url->toString(),
@@ -122,11 +128,10 @@ class IntegrationReportController extends ControllerBase {
 
       $output = $report->statusPage();
 
-      if ($output) {
-        $table['#suffix'] .= $output;
+      // Report markup may include text from the checked service.
+      if ($output !== '') {
+        $suffix .= Xss::filterAdmin($output);
       }
-
-      $table['#suffix'] = new FormattableMarkup((string) $table['#suffix'], []);
 
       $table['#rows'][] = [
         'data' => [
@@ -157,6 +162,10 @@ class IntegrationReportController extends ControllerBase {
         ],
       ];
     }
+
+    // Every part is already escaped or filtered. Without the safe mark, the
+    // renderer would strip the report script tags.
+    $table['#suffix'] = Markup::create($suffix);
 
     return $table;
   }
