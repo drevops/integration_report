@@ -343,7 +343,8 @@ JS;
    *   A 400 response that escapes the class name.
    */
   protected function unknownReportResponse(string $report_class, string $handler): Response {
-    $this->getLogger('integration_report')->warning('Unable to instantiate status class @class in @handler.', ['@class' => $report_class, '@handler' => $handler]);
+    $context = ['@class' => $report_class, '@handler' => $handler];
+    $this->getLogger('integration_report')->warning('Unable to instantiate status class @class in @handler.', $context);
 
     return new Response(sprintf('Unable to instantiate status class %s in %s.', Html::escape($report_class), $handler), 400, static::NO_CACHE_HEADERS);
   }
