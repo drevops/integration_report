@@ -7,7 +7,7 @@ namespace Drupal\Tests\integration_report\FunctionalJavascript;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
- * Base class for tests that drive the payload test report.
+ * Base class for tests that drive the payload test integration.
  *
  * @group integration_report
  */
@@ -20,20 +20,20 @@ abstract class IntegrationReportPayloadJsTestBase extends IntegrationReportJsTes
   protected static $modules = ['integration_report', 'integration_report_test'];
 
   /**
-   * Selector of the payload report row.
+   * Selector of the row of the payload check.
    */
-  protected const PAYLOAD_ROW = '[data-status-result="integration_report_test_payload"]';
+  protected const PAYLOAD_ROW = '[data-status-result="integration_report_test_payload/payload"]';
 
   /**
-   * Selector of the bystander report row.
+   * Selector of the row of the bystander check.
    */
-  protected const BYSTANDER_ROW = '[data-status-result="integration_report_test_bystander"]';
+  protected const BYSTANDER_ROW = '[data-status-result="integration_report_test_bystander/bystander"]';
 
   /**
    * Sets the payload, logs in and opens the report page.
    *
    * @param array<string, mixed> $payload
-   *   The payload, as documented on the payload test report.
+   *   The payload, as documented on the payload test integration.
    * @param array<int, string> $permissions
    *   Permissions of the viewer in addition to 'access integration report'.
    */
@@ -49,7 +49,7 @@ abstract class IntegrationReportPayloadJsTestBase extends IntegrationReportJsTes
   }
 
   /**
-   * Waits for the payload report row to receive its callback result.
+   * Waits for the row of the payload check to receive its result.
    */
   protected function waitForPayloadResult(): void {
     $this->assertJsCondition('document.querySelector(' . json_encode(static::PAYLOAD_ROW) . ').classList.contains("status-report-complete")', 10000);

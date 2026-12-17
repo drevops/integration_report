@@ -7,15 +7,26 @@ namespace Drupal\integration_report;
 use Drupal\Core\Plugin\ContainerFactoryPluginInterface;
 use Drupal\Core\Plugin\PluginBase;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
+use Drupal\integration_report\Builder\IntegrationBuilder;
+use Drupal\integration_report\Definition\CheckDefinition;
 
 /**
- * Base class for integration report plugins.
+ * Base class for integration plugins.
  *
- * Reads the report settings from the plugin definition. The create() factory
- * of PluginBase autowires the constructor arguments that follow the 3 plugin
- * arguments.
+ * Reads the integration settings from the plugin definition. The create()
+ * factory of PluginBase autowires the constructor arguments that follow the 3
+ * plugin arguments.
  */
-abstract class IntegrationReportBase extends PluginBase implements IntegrationReportInterface, ContainerFactoryPluginInterface {
+abstract class IntegrationBase extends PluginBase implements IntegrationInterface, ContainerFactoryPluginInterface {
+
+  /**
+   * The checks that define() adds, keyed by check ID.
+   *
+   * NULL until the first call to getChecks() or getCheck().
+   *
+   * @var array<string, \Drupal\integration_report\Definition\CheckDefinition>|null
+   */
+  protected ?array $checks = NULL;
 
   /**
    * {@inheritdoc}
@@ -43,17 +54,10 @@ abstract class IntegrationReportBase extends PluginBase implements IntegrationRe
   /**
    * {@inheritdoc}
    */
-  public function usesCallback(): bool {
-    return $this->getDefinitionValue('useCallback') !== FALSE;
-  }
+  public function usesHttps(): ?bool {
+    $https = $this->getDefinitionValue('https');
 
-  /**
-   * {@inheritdoc}
-   */
-  public function isSecureCallback(): ?bool {
-    $secure = $this->getDefinitionValue('secureCallback');
-
-    return is_bool($secure) ? $secure : NULL;
+    return is_bool($https) ? $https : NULL;
   }
 
   /**
@@ -66,15 +70,15 @@ abstract class IntegrationReportBase extends PluginBase implements IntegrationRe
   /**
    * {@inheritdoc}
    */
-  public function callback(): array {
-    return [
-      'success' => FALSE,
-      'messages' => [
-        $this->t('Implement callback() in the %id report or set "useCallback: FALSE" in its attribute.', [
-          '%id' => $this->getPluginId(),
-        ]),
-      ],
-    ];
+  public function getChecks(): array {
+    return array_values($this->buildChecks());
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function getCheck(string $id): ?CheckDefinition {
+    return $this->buildChecks()[$id] ?? NULL;
   }
 
   /**
@@ -82,6 +86,26 @@ abstract class IntegrationReportBase extends PluginBase implements IntegrationRe
    */
   public function build(): array {
     return [];
+  }
+
+  /**
+   * Runs define() once and returns its checks.
+   *
+   * @return array<string, \Drupal\integration_report\Definition\CheckDefinition>
+   *   The checks, keyed by check ID.
+   */
+  protected function buildChecks(): array {
+    if ($this->checks === NULL) {
+      $builder = new IntegrationBuilder();
+      $this->define($builder);
+      $this->checks = [];
+
+      foreach ($builder->build() as $check) {
+        $this->checks[$check->id] = $check;
+      }
+    }
+
+    return $this->checks;
   }
 
   /**

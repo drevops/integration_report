@@ -1,10 +1,10 @@
-// Posts a result for a report that this script does not belong to.
+// Posts a result for a check that this script does not belong to.
 window.addEventListener('load', () => {
   window.postMessage(
     {
       type: 'IntegrationReportHandler',
-      success: true,
-      id: 'integration_report_test_bystander',
+      status: 'pass',
+      id: 'integration_report_test_bystander/bystander',
       message: 'Forged by the report script',
       time: 1,
     },

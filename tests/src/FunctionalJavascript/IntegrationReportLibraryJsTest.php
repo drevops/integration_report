@@ -8,7 +8,7 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
 /**
- * Demonstrates an open vulnerability: a report library script acts as viewer.
+ * Demonstrates an open vulnerability: an integration library acts as viewer.
  *
  * The script runs in the report page with the viewer's session, and the
  * module does not restrict it. A library that loads a script from a
@@ -46,12 +46,12 @@ class IntegrationReportLibraryJsTest extends IntegrationReportPayloadJsTestBase 
   }
 
   /**
-   * Tests that the script posts a result for another report.
+   * Tests that the script posts a result for a check of another integration.
    *
    * The script runs in the page origin, so the message handler accepts its
-   * messages as report results.
+   * messages as check results.
    */
-  public function testScriptForgesAnotherReportResult(): void {
+  public function testScriptForgesAnotherCheckResult(): void {
     $this->visitReportPage(['library' => 'forge_result']);
 
     $this->assertJsCondition('document.querySelector(' . json_encode(static::BYSTANDER_ROW) . ').classList.contains("ok")', 5000);

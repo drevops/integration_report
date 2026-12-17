@@ -1,5 +1,14 @@
 services:
-  plugin.manager.integration_report:
-    class: Drupal\integration_report\IntegrationReportPluginManager
+  logger.channel.integration_report:
+    parent: logger.channel_base
+    arguments: ['integration_report']
+
+  plugin.manager.integration_report.integration:
+    class: Drupal\integration_report\IntegrationPluginManager
     parent: default_plugin_manager
-  Drupal\integration_report\IntegrationReportPluginManagerInterface: '@plugin.manager.integration_report'
+  Drupal\integration_report\IntegrationPluginManagerInterface: '@plugin.manager.integration_report.integration'
+
+  integration_report.check_runner:
+    class: Drupal\integration_report\Runner\CheckRunner
+    autowire: true
+  Drupal\integration_report\Runner\CheckRunnerInterface: '@integration_report.check_runner'

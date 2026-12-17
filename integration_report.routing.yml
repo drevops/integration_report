@@ -6,10 +6,10 @@ integration_report.overview:
   requirements:
     _permission: 'access integration report'
 
-integration_report.js_callback:
-  path: '/admin/reports/integrations/{report_id}'
+integration_report.check:
+  path: '/admin/reports/integrations/{integration}/{check}'
   defaults:
-    _controller: '\Drupal\integration_report\Controller\IntegrationReportController::jsCallback'
-    _title: 'Integration report JS callback'
+    _controller: '\Drupal\integration_report\Controller\IntegrationReportController::runCheck'
+    _title: 'Integration report check'
   requirements:
     _permission: 'access integration report'

@@ -8,7 +8,7 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
 /**
- * Tests the report page with the report settings and results it supports.
+ * Tests the report page with the integration settings and results it supports.
  *
  * @group integration_report
  */
@@ -17,9 +17,9 @@ use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 class IntegrationReportUsageJsTest extends IntegrationReportPayloadJsTestBase {
 
   /**
-   * Tests a successful callback.
+   * Tests a check whose steps all pass.
    */
-  public function testCallbackSuccess(): void {
+  public function testCheckPasses(): void {
     $this->visitReportPage(['success' => TRUE, 'messages' => ['Endpoint answered.']]);
     $this->waitForPayloadResult();
 
@@ -28,14 +28,15 @@ class IntegrationReportUsageJsTest extends IntegrationReportPayloadJsTestBase {
     $this->assertTrue($row->hasClass('ok'));
     $this->assertFalse($row->hasClass('open'));
     $this->assertStringStartsWith('OK (', $row->find('css', '.status-report-response')->getText());
-    $this->assertStringContainsString('Endpoint answered.', (string) $this->getSession()->evaluateScript('document.querySelector(' . json_encode(static::PAYLOAD_ROW . ' .status-report-message') . ').textContent'));
+    $this->assertStringContainsString('Endpoint answered.', $this->messageText());
+    $this->assertSame(2, $this->countElements(static::PAYLOAD_ROW . ' li.integration-report-step-pass'));
   }
 
   /**
-   * Tests a failed callback.
+   * Tests a check with a failing step, and the step after it skipped.
    */
-  public function testCallbackFailure(): void {
-    $this->visitReportPage(['success' => FALSE, 'messages' => ['Endpoint refused.']]);
+  public function testCheckFails(): void {
+    $this->visitReportPage(['success' => FALSE, 'messages' => ['Endpoint refused.'], 'after_result' => 'Never shown.']);
     $this->waitForPayloadResult();
 
     $row = $this->getSession()->getPage()->find('css', static::PAYLOAD_ROW);
@@ -43,15 +44,23 @@ class IntegrationReportUsageJsTest extends IntegrationReportPayloadJsTestBase {
     $this->assertTrue($row->hasClass('error'));
     $this->assertTrue($row->hasClass('open'));
     $this->assertStringStartsWith('FAIL (', $row->find('css', '.status-report-response')->getText());
-    $this->assertStringContainsString('Endpoint refused.', $row->find('css', '.status-report-message')->getText());
+
+    $message = $this->messageText();
+    $this->assertStringContainsString('Endpoint refused.', $message);
+    $this->assertStringContainsString('The payload failed the check.', $message);
+    $this->assertStringContainsString('Skipped because an earlier step failed.', $message);
+    $this->assertStringNotContainsString('Never shown.', $message);
+    $this->assertSame(1, $this->countElements(static::PAYLOAD_ROW . ' li.integration-report-step-pass'));
+    $this->assertSame(1, $this->countElements(static::PAYLOAD_ROW . ' li.integration-report-step-fail'));
+    $this->assertSame(1, $this->countElements(static::PAYLOAD_ROW . ' li.integration-report-step-skipped'));
   }
 
   /**
-   * Tests that an exception in the callback shows as a failure.
+   * Tests that an exception in a step shows as a failure.
    *
    * The exception text stays out of the page and goes to the site log.
    */
-  public function testCallbackException(): void {
+  public function testStepException(): void {
     $this->visitReportPage(['exception' => 'Secret token abc123 rejected.']);
     $this->waitForPayloadResult();
 
@@ -60,8 +69,8 @@ class IntegrationReportUsageJsTest extends IntegrationReportPayloadJsTestBase {
     $this->assertTrue($row->hasClass('error'));
     $this->assertStringStartsWith('FAIL (', $row->find('css', '.status-report-response')->getText());
 
-    $message = $row->find('css', '.status-report-message')->getText();
-    $this->assertStringContainsString('The check threw an exception.', $message);
+    $message = $this->messageText();
+    $this->assertStringContainsString('The step threw an exception.', $message);
     $this->assertStringNotContainsString('abc123', $message);
   }
 
@@ -83,7 +92,7 @@ class IntegrationReportUsageJsTest extends IntegrationReportPayloadJsTestBase {
   }
 
   /**
-   * Tests that a report library loads and runs on the report page.
+   * Tests that an integration library loads and runs on the report page.
    */
   public function testLibraryLoadsScript(): void {
     $this->visitReportPage(['library' => 'marker']);
@@ -93,19 +102,33 @@ class IntegrationReportUsageJsTest extends IntegrationReportPayloadJsTestBase {
   }
 
   /**
-   * Tests reports without a callback and without access.
+   * Tests an integration without access.
    */
-  public function testReportWithoutCallbackOrAccess(): void {
+  public function testIntegrationWithoutAccess(): void {
     $this->visitReportPage(['access' => FALSE]);
 
-    $this->assertSame(0, $this->countElements(static::PAYLOAD_ROW), 'Report without access has no row.');
-    $this->assertSame(0, $this->countElements('iframe[src$="integration_report_test_payload"]'));
+    $this->assertSame(0, $this->countElements('[data-integration="integration_report_test_payload"]'), 'Integration without access has no heading.');
+    $this->assertSame(0, $this->countElements(static::PAYLOAD_ROW), 'Integration without access has no check rows.');
+    $this->assertSame(0, $this->countElements('iframe[src$="integration_report_test_payload/payload"]'));
+    $this->assertSame(1, $this->countElements(static::BYSTANDER_ROW), 'Other integrations stay on the page.');
+  }
 
-    $row = $this->getSession()->getPage()->find('css', static::BYSTANDER_ROW);
-    $this->assertNotNull($row, 'Report without a callback has a row.');
-    $this->assertSame(0, $this->countElements('iframe[src$="integration_report_test_bystander"]'), 'Report without a callback has no iframe.');
-    $this->assertTrue($row->hasClass('warning'));
-    $this->assertSame('Loading...', $row->find('css', '.status-report-response')->getText());
+  /**
+   * Tests a check without access.
+   */
+  public function testCheckWithoutAccess(): void {
+    $this->visitReportPage(['check_access' => FALSE]);
+
+    $this->assertSame(1, $this->countElements('[data-integration="integration_report_test_payload"]'), 'The integration keeps its heading.');
+    $this->assertSame(0, $this->countElements(static::PAYLOAD_ROW), 'Check without access has no row.');
+    $this->assertSame(0, $this->countElements('iframe[src$="integration_report_test_payload/payload"]'));
+  }
+
+  /**
+   * Returns the text of the messages in the payload check row.
+   */
+  protected function messageText(): string {
+    return (string) $this->getSession()->evaluateScript('document.querySelector(' . json_encode(static::PAYLOAD_ROW . ' .status-report-message') . ').textContent');
   }
 
 }

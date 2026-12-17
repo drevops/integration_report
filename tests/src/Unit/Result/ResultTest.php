@@ -1,0 +1,157 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Drupal\Tests\integration_report\Unit\Result;
+
+use Drupal\Core\Render\Markup;
+use Drupal\integration_report\Result\CheckResult;
+use Drupal\integration_report\Result\IntegrationResult;
+use Drupal\integration_report\Result\ResultStatus;
+use Drupal\integration_report\Result\StepResult;
+use Drupal\Tests\UnitTestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
+
+/**
+ * Tests for the step, check and integration results.
+ *
+ * @covers \Drupal\integration_report\Result\ResultStatus
+ * @covers \Drupal\integration_report\Result\StepResult
+ * @covers \Drupal\integration_report\Result\CheckResult
+ * @covers \Drupal\integration_report\Result\IntegrationResult
+ *
+ * @group integration_report
+ */
+#[Group('integration_report')]
+class ResultTest extends UnitTestCase {
+
+  /**
+   * Test that worst() returns the worst status.
+   *
+   * @param list<\Drupal\integration_report\Result\ResultStatus> $statuses
+   *   The statuses.
+   * @param \Drupal\integration_report\Result\ResultStatus $expected
+   *   The expected worst status.
+   */
+  #[DataProvider('dataProviderWorst')]
+  public function testWorst(array $statuses, ResultStatus $expected): void {
+    $this->assertSame($expected, ResultStatus::worst(...$statuses));
+  }
+
+  /**
+   * Data provider for testWorst().
+   *
+   * @return array<string, array{list<\Drupal\integration_report\Result\ResultStatus>, \Drupal\integration_report\Result\ResultStatus}>
+   *   The statuses and the expected worst status.
+   */
+  public static function dataProviderWorst(): array {
+    return [
+      'none' => [[], ResultStatus::Pass],
+      'pass' => [[ResultStatus::Pass, ResultStatus::Pass], ResultStatus::Pass],
+      'skipped beats pass' => [[ResultStatus::Pass, ResultStatus::Skipped], ResultStatus::Skipped],
+      'slow beats skipped' => [[ResultStatus::Skipped, ResultStatus::Slow, ResultStatus::Pass], ResultStatus::Slow],
+      'fail beats all' => [[ResultStatus::Slow, ResultStatus::Fail, ResultStatus::Pass, ResultStatus::Skipped], ResultStatus::Fail],
+      'order does not matter' => [[ResultStatus::Fail, ResultStatus::Pass], ResultStatus::Fail],
+    ];
+  }
+
+  /**
+   * Test the named constructors and forStep() of StepResult.
+   */
+  public function testStepResult(): void {
+    $markup = Markup::create('<em>ok</em>');
+    $value = new \stdClass();
+
+    $pass = StepResult::pass($markup, $value);
+    $this->assertSame(ResultStatus::Pass, $pass->status);
+    $this->assertSame($markup, $pass->message);
+    $this->assertSame($value, $pass->value);
+    $this->assertSame(0, $pass->time);
+    $this->assertSame('', $pass->stepId);
+    $this->assertSame('', $pass->stepLabel);
+    $this->assertTrue($pass->passed());
+
+    $fail = StepResult::fail('Broken.');
+    $this->assertSame(ResultStatus::Fail, $fail->status);
+    $this->assertSame('Broken.', $fail->message);
+    $this->assertNull($fail->value);
+    $this->assertFalse($fail->passed());
+
+    $skipped = StepResult::skipped();
+    $this->assertSame(ResultStatus::Skipped, $skipped->status);
+    $this->assertNull($skipped->message);
+    $this->assertFalse($skipped->passed());
+
+    $for_step = $pass->forStep('reachable', 'API answers', 25);
+    $this->assertNotSame($pass, $for_step);
+    $this->assertSame(ResultStatus::Pass, $for_step->status);
+    $this->assertSame($markup, $for_step->message);
+    $this->assertSame($value, $for_step->value);
+    $this->assertSame(25, $for_step->time);
+    $this->assertSame('reachable', $for_step->stepId);
+    $this->assertSame('API answers', $for_step->stepLabel);
+    $this->assertSame(0, $pass->time, 'forStep() leaves the original unchanged.');
+
+    $this->assertSame(0, StepResult::pass()->forStep('a', 'A', -3)->time, 'A negative time becomes 0.');
+  }
+
+  /**
+   * Test the status and the time of CheckResult.
+   *
+   * @param list<\Drupal\integration_report\Result\StepResult> $step_results
+   *   The step results.
+   * @param int $slow_after
+   *   The slow threshold.
+   * @param \Drupal\integration_report\Result\ResultStatus $expected_status
+   *   The expected status.
+   * @param int $expected_time
+   *   The expected total time.
+   */
+  #[DataProvider('dataProviderCheckResult')]
+  public function testCheckResult(array $step_results, int $slow_after, ResultStatus $expected_status, int $expected_time): void {
+    $result = new CheckResult('api', $step_results, $slow_after);
+
+    $this->assertSame('api', $result->checkId);
+    $this->assertSame($step_results, $result->stepResults);
+    $this->assertSame($expected_status, $result->status());
+    $this->assertSame($expected_time, $result->time());
+  }
+
+  /**
+   * Data provider for testCheckResult().
+   *
+   * @return array<string, array{list<\Drupal\integration_report\Result\StepResult>, int, \Drupal\integration_report\Result\ResultStatus, int}>
+   *   Step results, the slow threshold, the expected status and time.
+   */
+  public static function dataProviderCheckResult(): array {
+    return [
+      'no steps' => [[], 100, ResultStatus::Pass, 0],
+      'all pass' => [[StepResult::pass()->forStep('a', 'A', 30), StepResult::pass()->forStep('b', 'B', 20)], 100, ResultStatus::Pass, 50],
+      'just under slow' => [[StepResult::pass()->forStep('a', 'A', 99)], 100, ResultStatus::Pass, 99],
+      'at slow threshold' => [[StepResult::pass()->forStep('a', 'A', 60), StepResult::pass()->forStep('b', 'B', 40)], 100, ResultStatus::Slow, 100],
+      'failed step' => [[StepResult::pass()->forStep('a', 'A', 1), StepResult::fail()->forStep('b', 'B', 1), StepResult::skipped()->forStep('c', 'C', 0)], 100, ResultStatus::Fail, 2],
+      'failed and slow' => [[StepResult::fail()->forStep('a', 'A', 500)], 100, ResultStatus::Fail, 500],
+      'skipped by the step' => [[StepResult::skipped()->forStep('a', 'A', 1)], 100, ResultStatus::Pass, 1],
+    ];
+  }
+
+  /**
+   * Test that IntegrationResult reports the worst check status.
+   */
+  public function testIntegrationResult(): void {
+    $pass = new CheckResult('api', [StepResult::pass()->forStep('a', 'A', 1)], 100);
+    $slow = new CheckResult('webhooks', [StepResult::pass()->forStep('a', 'A', 200)], 100);
+    $fail = new CheckResult('checkout', [StepResult::fail()->forStep('a', 'A', 1)], 100);
+
+    $this->assertSame(ResultStatus::Pass, (new IntegrationResult('stripe', []))->status());
+    $this->assertSame(ResultStatus::Pass, (new IntegrationResult('stripe', [$pass]))->status());
+    $this->assertSame(ResultStatus::Slow, (new IntegrationResult('stripe', [$pass, $slow]))->status());
+
+    $result = new IntegrationResult('stripe', [$pass, $fail, $slow]);
+    $this->assertSame('stripe', $result->integrationId);
+    $this->assertSame([$pass, $fail, $slow], $result->checkResults);
+    $this->assertSame(ResultStatus::Fail, $result->status());
+  }
+
+}

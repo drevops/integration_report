@@ -5,21 +5,26 @@ declare(strict_types=1);
 namespace Drupal\integration_report\Controller;
 
 use Drupal\Component\Render\FormattableMarkup;
+use Drupal\Component\Render\MarkupInterface;
 use Drupal\Component\Serialization\Json;
 use Drupal\Component\Utility\Html;
 use Drupal\Core\Controller\ControllerBase;
 use Drupal\Core\Render\RendererInterface;
 use Drupal\Core\Url;
 use Drupal\Core\Utility\Error;
-use Drupal\integration_report\IntegrationReportInterface;
-use Drupal\integration_report\IntegrationReportPluginManagerInterface;
-use Symfony\Component\DependencyInjection\ContainerInterface;
+use Drupal\integration_report\Definition\CheckDefinition;
+use Drupal\integration_report\IntegrationInterface;
+use Drupal\integration_report\IntegrationPluginManagerInterface;
+use Drupal\integration_report\Result\CheckResult;
+use Drupal\integration_report\Result\ResultStatus;
+use Drupal\integration_report\Result\StepResult;
+use Drupal\integration_report\Runner\CheckRunnerInterface;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
- * Controller for integration report.
+ * Controller for the integration report page and its check frames.
  */
 class IntegrationReportController extends ControllerBase {
 
@@ -29,53 +34,51 @@ class IntegrationReportController extends ControllerBase {
   const MESSAGE_TYPE = 'IntegrationReportHandler';
 
   /**
-   * {@inheritdoc}
+   * Headers of the check frame responses.
    */
-  public static function create(ContainerInterface $container): static {
-    // @phpstan-ignore-next-line
-    return new static(
-      $container->get('plugin.manager.integration_report'),
-      $container->get('renderer')
-    );
-  }
+  const NO_CACHE_HEADERS = ['Cache-Control' => 'no-cache', 'Pragma' => 'no-cache', 'Expires' => '-1'];
 
   /**
-   * IntegrationReportController constructor.
+   * Constructs the controller. ControllerBase::create() autowires it.
    *
-   * @param \Drupal\integration_report\IntegrationReportPluginManagerInterface $reportManager
-   *   The report plugin manager.
+   * @param \Drupal\integration_report\IntegrationPluginManagerInterface $integrationManager
+   *   The integration plugin manager.
+   * @param \Drupal\integration_report\Runner\CheckRunnerInterface $checkRunner
+   *   The check runner.
    * @param \Drupal\Core\Render\RendererInterface $renderer
    *   The renderer service.
    */
   public function __construct(
-    protected IntegrationReportPluginManagerInterface $reportManager,
+    protected IntegrationPluginManagerInterface $integrationManager,
+    protected CheckRunnerInterface $checkRunner,
     protected RendererInterface $renderer,
   ) {}
 
   /**
    * Builds the integration report page.
    *
-   * Each accessible report gets a row. A report that uses a callback also
-   * gets an iframe below the table, which loads jsCallback() for the report.
-   * The build() output of each report goes below the table.
+   * Each accessible integration gets a heading row and a row per accessible
+   * check. Each check also gets a frame below the table, which loads
+   * runCheck() for the check. The build() output of each integration goes
+   * below the table.
    *
    * @return array<mixed>
-   *   A render array with the 'table' and 'reports' children.
+   *   A render array with the 'table' and 'integrations' children.
    */
   public function overview(): array {
     $build = [
       'table' => [
         '#theme' => 'table',
-        '#header' => ['', 'Status type', 'Result'],
+        '#header' => ['', $this->t('Integration and check'), $this->t('Result')],
         '#rows' => [],
-        '#empty' => $this->t('No reports found.'),
+        '#empty' => $this->t('No integrations found.'),
         '#attributes' => [
           'class' => [
             'integration-report-table',
           ],
         ],
       ],
-      'reports' => [],
+      'integrations' => [],
       '#attached' => [
         'library' => [
           'integration_report/integration_report',
@@ -83,22 +86,38 @@ class IntegrationReportController extends ControllerBase {
       ],
     ];
 
-    foreach ($this->reportManager->getReports() as $id => $report) {
-      if (!$report->access()) {
+    foreach ($this->integrationManager->getIntegrations() as $id => $integration) {
+      if (!$integration->access()) {
         continue;
       }
 
-      foreach ($report->getLibraries() as $library) {
+      foreach ($integration->getLibraries() as $library) {
         $build['#attached']['library'][] = $library;
       }
 
-      if ($report->usesCallback()) {
-        $build['reports'][$id]['debug'] = $this->buildDebug($report);
+      $build['table']['#rows'][] = $this->buildIntegrationRow($integration);
+
+      try {
+        $checks = $integration->getChecks();
+      }
+      catch (\Throwable $exception) {
+        // A broken define() in 1 integration leaves the rest of the page
+        // working.
+        Error::logException($this->getLogger('integration_report'), $exception);
+        $build['table']['#rows'][] = $this->buildMessageRow($this->t('The checks of this integration could not be loaded. The site log has the details.'));
+        continue;
       }
 
-      $build['reports'][$id]['content'] = $report->build();
+      foreach ($checks as $check) {
+        if (!$check->access) {
+          continue;
+        }
 
-      $build['table']['#rows'][] = $this->buildRow($report);
+        $build['table']['#rows'][] = $this->buildCheckRow($integration, $check);
+        $build['integrations'][$id]['checks'][$check->id] = $this->buildCheckFrame($integration, $check);
+      }
+
+      $build['integrations'][$id]['content'] = $integration->build();
     }
 
     $build['#attached']['library'] = array_values(array_unique($build['#attached']['library']));
@@ -107,55 +126,123 @@ class IntegrationReportController extends ControllerBase {
   }
 
   /**
-   * Returns the callback page that a report's iframe loads.
+   * Runs a check and returns the page that posts its result.
    *
-   * The page runs a script that posts the report result to the parent window.
-   * Only reports that the overview frames are served: a report whose access()
-   * is FALSE is denied, and a report that does not use the callback is not
-   * found.
+   * Only checks that the report page frames are served: an integration or a
+   * check without access is denied.
    *
-   * @param string $report_id
-   *   The report plugin ID.
+   * @param string $integration
+   *   The integration plugin ID.
+   * @param string $check
+   *   The check ID.
    *
    * @return \Symfony\Component\HttpFoundation\Response
    *   The response object.
    *
    * @throws \Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException
-   *   When the report access() returns FALSE.
+   *   When the integration or the check has no access.
    * @throws \Symfony\Component\HttpKernel\Exception\NotFoundHttpException
-   *   When the report does not use the callback.
+   *   When the integration has no such check.
    */
-  public function jsCallback(string $report_id): Response {
-    $report = $this->reportManager->getReport($report_id);
-    $headers = ['Cache-Control' => 'no-cache', 'Pragma' => 'no-cache', 'Expires' => '-1'];
+  public function runCheck(string $integration, string $check): Response {
+    $plugin = $this->integrationManager->getIntegration($integration);
 
-    if (!$report instanceof IntegrationReportInterface) {
-      $this->getLogger('integration_report')->warning('Unable to find report @id in JS callback.', ['@id' => $report_id]);
+    if (!$plugin instanceof IntegrationInterface) {
+      $this->getLogger('integration_report')->warning('Unable to find integration @id for a check.', ['@id' => $integration]);
 
-      return new Response(sprintf('Unable to find report %s in JS callback.', Html::escape($report_id)), 400, $headers);
+      return new Response(sprintf('Unable to find integration %s.', Html::escape($integration)), 400, static::NO_CACHE_HEADERS);
     }
 
-    if (!$report->access()) {
+    if (!$plugin->access()) {
       throw new AccessDeniedHttpException();
     }
 
-    if (!$report->usesCallback()) {
+    $definition = $plugin->getCheck($check);
+
+    if (!$definition instanceof CheckDefinition) {
       throw new NotFoundHttpException();
     }
 
-    return new Response($this->buildCallbackPage($report), 200, $headers);
+    if (!$definition->access) {
+      throw new AccessDeniedHttpException();
+    }
+
+    return new Response($this->buildCheckPage($plugin, $this->checkRunner->run($definition)), 200, static::NO_CACHE_HEADERS);
   }
 
   /**
-   * Builds the table row of a report.
+   * Returns the key that ties a check's row, frame and result together.
    *
-   * @param \Drupal\integration_report\IntegrationReportInterface $report
-   *   The report.
+   * @param \Drupal\integration_report\IntegrationInterface $integration
+   *   The integration.
+   * @param string $check_id
+   *   The check ID.
+   *
+   * @return string
+   *   The integration plugin ID and the check ID, joined by '/'.
+   */
+  protected function checkKey(IntegrationInterface $integration, string $check_id): string {
+    return $integration->getPluginId() . '/' . $check_id;
+  }
+
+  /**
+   * Builds the heading row of an integration.
+   *
+   * @param \Drupal\integration_report\IntegrationInterface $integration
+   *   The integration.
    *
    * @return array<mixed>
    *   The table row.
    */
-  protected function buildRow(IntegrationReportInterface $report): array {
+  protected function buildIntegrationRow(IntegrationInterface $integration): array {
+    return [
+      'data' => [
+        [
+          'data' => new FormattableMarkup('<strong>@name</strong><br />@description', [
+            '@name' => $integration->label(),
+            '@description' => $integration->getDescription(),
+          ]),
+          'colspan' => 3,
+        ],
+      ],
+      'class' => ['integration-report-integration'],
+      'data-integration' => $integration->getPluginId(),
+    ];
+  }
+
+  /**
+   * Builds a row that spans the table with a message.
+   *
+   * @param \Drupal\Component\Render\MarkupInterface|string $message
+   *   The message.
+   *
+   * @return array<mixed>
+   *   The table row.
+   */
+  protected function buildMessageRow(MarkupInterface|string $message): array {
+    return [
+      'data' => [
+        [
+          'data' => $message,
+          'colspan' => 3,
+        ],
+      ],
+      'class' => ['integration-report-message', 'error'],
+    ];
+  }
+
+  /**
+   * Builds the table row of a check.
+   *
+   * @param \Drupal\integration_report\IntegrationInterface $integration
+   *   The integration.
+   * @param \Drupal\integration_report\Definition\CheckDefinition $check
+   *   The check.
+   *
+   * @return array<mixed>
+   *   The table row.
+   */
+  protected function buildCheckRow(IntegrationInterface $integration, CheckDefinition $check): array {
     return [
       'data' => [
         // Column 1: Throbber.
@@ -163,11 +250,11 @@ class IntegrationReportController extends ControllerBase {
           'data' => new FormattableMarkup('<div class="ajax-progress ajax-progress-throbber"><div class="throbber">&nbsp;</div></div>', []),
           'class' => ['status-report-icon'],
         ],
-        // Column 2: Report name and description.
+        // Column 2: Check name and description.
         [
           'data' => new FormattableMarkup('<strong>@name</strong><br />@description', [
-            '@name' => $report->label(),
-            '@description' => $report->getDescription(),
+            '@name' => $check->label,
+            '@description' => $check->description,
           ]),
           'class' => ['status-report-message'],
         ],
@@ -178,7 +265,7 @@ class IntegrationReportController extends ControllerBase {
         ],
       ],
       // The JavaScript handler finds the row by this attribute.
-      'data-status-result' => $report->getPluginId(),
+      'data-status-result' => $this->checkKey($integration, $check->id),
       // Every row starts in the amber 'warning' state.
       'class' => [
         'warning',
@@ -187,18 +274,21 @@ class IntegrationReportController extends ControllerBase {
   }
 
   /**
-   * Builds the debug iframe that runs the report callback.
+   * Builds the frame that runs a check.
    *
-   * @param \Drupal\integration_report\IntegrationReportInterface $report
-   *   The report.
+   * @param \Drupal\integration_report\IntegrationInterface $integration
+   *   The integration.
+   * @param \Drupal\integration_report\Definition\CheckDefinition $check
+   *   The check.
    *
    * @return array<mixed>
    *   A render array.
    */
-  protected function buildDebug(IntegrationReportInterface $report): array {
-    $url = Url::fromRoute('integration_report.js_callback', ['report_id' => $report->getPluginId()], [
+  protected function buildCheckFrame(IntegrationInterface $integration, CheckDefinition $check): array {
+    $parameters = ['integration' => $integration->getPluginId(), 'check' => $check->id];
+    $url = Url::fromRoute('integration_report.check', $parameters, [
       'absolute' => TRUE,
-      'https' => $report->isSecureCallback(),
+      'https' => $integration->usesHttps(),
     ]);
 
     return [
@@ -206,13 +296,16 @@ class IntegrationReportController extends ControllerBase {
       '#tag' => 'div',
       '#attributes' => [
         'class' => ['integration-report-debug-result'],
-        // The JavaScript handler opens the debug output by this attribute.
-        'data-debug-result' => $report->getPluginId(),
+        // The JavaScript handler opens the frame output by this attribute.
+        'data-debug-result' => $this->checkKey($integration, $check->id),
       ],
       'title' => [
         '#type' => 'html_tag',
         '#tag' => 'strong',
-        '#value' => $this->t('Content debug for @name', ['@name' => $report->label()]),
+        '#value' => $this->t('Content debug for @integration: @check', [
+          '@integration' => $integration->label(),
+          '@check' => $check->label,
+        ]),
         '#suffix' => '<br />',
       ],
       'iframe' => [
@@ -227,54 +320,71 @@ class IntegrationReportController extends ControllerBase {
   }
 
   /**
-   * Builds the page that posts the report result to the parent window.
+   * Builds the page that posts a check result to the parent window.
    *
-   * @param \Drupal\integration_report\IntegrationReportInterface $report
-   *   The report.
+   * @param \Drupal\integration_report\IntegrationInterface $integration
+   *   The integration.
+   * @param \Drupal\integration_report\Result\CheckResult $result
+   *   The check result.
    *
    * @return string
    *   The HTML page.
    */
-  protected function buildCallbackPage(IntegrationReportInterface $report): string {
-    $start = hrtime(TRUE);
-
-    try {
-      $result = $report->callback();
-    }
-    catch (\Throwable $exception) {
-      // The exception text can hold credentials or response data, so it goes
-      // to the log and the page gets a generic message.
-      Error::logException($this->getLogger('integration_report'), $exception);
-      $result = [
-        'success' => FALSE,
-        'messages' => [$this->t('The check threw an exception. The site log has the details.')],
-      ];
-    }
-
-    $time = (int) round((hrtime(TRUE) - $start) / 1e6);
-    $messages = is_array($result['messages'] ?? NULL) ? $result['messages'] : [];
-    $message = '';
-
-    if ($messages !== []) {
-      $element = [
-        '#theme' => 'item_list',
-        '#items' => $messages,
-        '#title' => '',
-        '#type' => 'ul',
-        '#attributes' => [],
-      ];
-      $message = (string) $this->renderer->renderInIsolation($element);
-    }
+  protected function buildCheckPage(IntegrationInterface $integration, CheckResult $result): string {
+    $items = array_map($this->buildStepItem(...), $result->stepResults);
+    $element = [
+      '#theme' => 'item_list',
+      '#items' => $items,
+      '#title' => '',
+      '#type' => 'ul',
+      '#attributes' => [],
+    ];
 
     $payload = [
       'type' => static::MESSAGE_TYPE,
-      'id' => $report->getPluginId(),
-      'success' => (bool) ($result['success'] ?? FALSE),
-      'message' => $message,
-      'time' => $time,
+      'id' => $this->checkKey($integration, $result->checkId),
+      'status' => $result->status()->value,
+      'message' => (string) $this->renderer->renderInIsolation($element),
+      'time' => $result->time(),
     ];
 
     return '<!DOCTYPE html><head><script type="text/javascript">parent.postMessage(' . Json::encode($payload) . ', window.location.origin);</script></head><body></body></html>';
+  }
+
+  /**
+   * Builds the list item of a step result.
+   *
+   * @param \Drupal\integration_report\Result\StepResult $result
+   *   The step result.
+   *
+   * @return array<mixed>
+   *   An item for the 'item_list' theme.
+   */
+  protected function buildStepItem(StepResult $result): array {
+    $status = match ($result->status) {
+      ResultStatus::Pass => $this->t('Passed'),
+      ResultStatus::Skipped => $this->t('Skipped'),
+      default => $this->t('Failed'),
+    };
+
+    $line = new FormattableMarkup('<span class="integration-report-step-status">@status</span> @label (@time ms)', [
+      '@status' => $status,
+      '@label' => $result->stepLabel,
+      '@time' => $result->time,
+    ]);
+
+    // A string message is escaped; markup passes to the report page, which
+    // filters it.
+    if ($result->message !== NULL && (string) $result->message !== '') {
+      $line = new FormattableMarkup('@line: @message', ['@line' => $line, '@message' => $result->message]);
+    }
+
+    return [
+      '#markup' => $line,
+      '#wrapper_attributes' => [
+        'class' => ['integration-report-step', 'integration-report-step-' . $result->status->value],
+      ],
+    ];
   }
 
 }
