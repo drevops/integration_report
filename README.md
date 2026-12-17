@@ -27,18 +27,20 @@
 
 ![The Integration report page with 2 example reports, each showing OK and its response time](.github/assets/screenshot.png)
 
-Integration Report checks the 3rd-party services your Drupal site calls and shows every result on 1 page. You write a report class for each API endpoint, and the page shows each report's result, response time and messages. You can also write a report for a module that has no status page of its own.
+Integration Report checks the 3rd-party services your Drupal site calls and shows every result on 1 page. You write a report plugin for each API endpoint, and the page shows each report's result, response time and messages. You can also write a report for a module that has no status page of its own.
 
 ## Features
 
 - 1 page lists every report: **Reports > Integration report**, at `/admin/reports/integrations`.
+- A report is 1 plugin class with an `#[IntegrationReport]` attribute, and it needs no service definition.
 - Each report's check loads in its own `<iframe>`, which suits checks that redirect, such as single sign-on (SSO).
-- A report can add its own JavaScript file and markup below the table.
-- A report whose `info()` returns `'access' => FALSE` stays off the page, such as in production.
+- A report can attach its own asset libraries and render content below the table.
+- A report whose `access()` returns `FALSE` stays off the page, such as in production.
+- Another module can hide or reorder reports with `hook_integration_report_info_alter()`.
 
 ## Installation
 
-The module requires Drupal 11.4 or newer, or Drupal 12, and PHP 8.3 or newer. Install it with Composer and enable it with Drush:
+The module requires Drupal 11.5 or newer, or Drupal 12, and PHP 8.3 or newer. Install it with Composer and enable it with Drush:
 
 ```bash
 composer require drupal/integration_report
@@ -49,42 +51,36 @@ Grant the **Access integration report** permission to the roles that use the pag
 
 ## Usage
 
-A report is a class that extends `IntegrationReportBase`, registered as a service with the `integration_report` tag.
+A report is a plugin: a class in the `src/Plugin/IntegrationReport/` directory of your module. The class extends `IntegrationReportBase` and carries the `#[IntegrationReport]` attribute.
 
 ### Add a report
 
 To add a report that checks an API endpoint from your module `my_module`:
 
-1. Create `src/MyApiReport.php` in `my_module` with the following content:
+1. Create `src/Plugin/IntegrationReport/MyApiReport.php` in `my_module` with the following content:
 
    ```php
    <?php
 
    declare(strict_types=1);
 
-   namespace Drupal\my_module;
+   namespace Drupal\my_module\Plugin\IntegrationReport;
 
-   use Drupal\Core\Render\RendererInterface;
-   use Drupal\Core\StringTranslation\TranslationInterface;
+   use Drupal\Core\StringTranslation\TranslatableMarkup;
+   use Drupal\integration_report\Attribute\IntegrationReport;
    use Drupal\integration_report\IntegrationReportBase;
    use GuzzleHttp\ClientInterface;
    use GuzzleHttp\Exception\GuzzleException;
 
+   #[IntegrationReport(
+     id: 'my_module_api',
+     label: new TranslatableMarkup('My API'),
+     description: new TranslatableMarkup('Checks the My API health endpoint.'),
+   )]
    class MyApiReport extends IntegrationReportBase {
 
-     public function __construct(
-       TranslationInterface $translation,
-       RendererInterface $renderer,
-       protected ClientInterface $httpClient,
-     ) {
-       parent::__construct($translation, $renderer);
-     }
-
-     public function info(): array {
-       return [
-         'name' => $this->t('My API'),
-         'description' => $this->t('Checks the My API health endpoint.'),
-       ];
+     public function __construct(array $configuration, string $plugin_id, mixed $plugin_definition, protected ClientInterface $httpClient) {
+       parent::__construct($configuration, $plugin_id, $plugin_definition);
      }
 
      public function callback(): array {
@@ -111,43 +107,44 @@ To add a report that checks an API endpoint from your module `my_module`:
    }
    ```
 
-   Replace `https://api.example.com/health` with the URL of your endpoint. `info()` sets the report's settings, and `callback()` runs the check. Catch the exceptions your check can throw: an exception in `callback()` leaves the row on **Loading...**.
+   Replace `https://api.example.com/health` with the URL of your endpoint. The attribute sets the report's settings, and `callback()` runs the check. `IntegrationReportBase` autowires each constructor argument after the first 3 by its type, so the HTTP client needs no `create()` method.
 
-2. Register the class in `my_module.services.yml`. Pass the 2 services that `IntegrationReportBase` requires and the HTTP client, and tag the service with `integration_report`:
-
-   ```yaml
-   services:
-     my_module.my_api_report:
-       class: Drupal\my_module\MyApiReport
-       arguments: ['@string_translation', '@renderer', '@http_client']
-       tags:
-         - { name: integration_report }
-   ```
-
-   To change the order of the rows, add a `priority` to the tag, such as `{ name: integration_report, priority: 10 }`. The default priority is `0`, and rows with a higher priority come first.
-
-3. Rebuild the caches:
+2. Rebuild the caches, so Drupal discovers the new plugin:
 
    ```bash
    drush cache:rebuild
    ```
 
-4. Open `/admin/reports/integrations`. Confirm that the **My API** row shows **OK** and the response time.
+3. Open `/admin/reports/integrations`. Confirm that the **My API** row shows **OK** and the response time.
 
-`callback()` returns 2 keys: `success` is a boolean, and `messages` is a list of strings or `$this->t()` values that the row shows. To add markup below the table, return it as a string from `statusPage()`. [How the page handles report output](#how-the-page-handles-report-output) covers what the page escapes.
+`callback()` returns 2 keys: `success` is a boolean, and `messages` is a list of strings or `$this->t()` values that the row shows. When `callback()` throws an exception, the page logs it and shows the row as failed with a generic message. To show a specific message, catch the exceptions your check can throw.
+
+To add content below the table, return a render array from `build()`. [How the page handles report output](#how-the-page-handles-report-output) covers what the page escapes.
 
 ### Report settings
 
-The array that `info()` returns takes the following keys:
+The `#[IntegrationReport]` attribute takes the following properties:
 
-| Key | Default | Description |
+| Property | Default | Description |
 |---|---|---|
-| `name` | Empty | The name in the report's row. |
+| `id` | Required | The plugin ID, which appears in the callback URL. Prefix it with your module name to keep it unique. |
+| `label` | Required | The name in the report's row. |
 | `description` | Empty | The text under the name. |
-| `js` | None | The URL of a JavaScript file that the page loads. Read [Scripts from the `js` setting](#scripts-from-the-js-setting) before you set it. |
-| `use_callback` | `TRUE` | If `TRUE`, the row gets an `<iframe>` whose URL runs `callback()`. If `FALSE`, the callback URL returns 404 and the row keeps showing **Loading...**. |
-| `secure_callback` | `NULL` | If `TRUE`, the `<iframe>` URL uses HTTPS. If `FALSE`, it uses HTTP. If `NULL`, it uses the protocol of the report page. |
-| `access` | `TRUE` | If `FALSE`, the page leaves the report out and the callback URL returns 403. |
+| `weight` | `0` | The row order. Lower weights come first, and reports with the same weight sort by label. |
+| `useCallback` | `TRUE` | If `TRUE`, the row gets an `<iframe>` whose URL runs `callback()`. If `FALSE`, the callback URL returns 404 and the row keeps showing **Loading...**. |
+| `secureCallback` | `NULL` | If `TRUE`, the `<iframe>` URL uses HTTPS. If `FALSE`, it uses HTTP. If `NULL`, it uses the protocol of the report page. |
+| `libraries` | None | Asset libraries that the page attaches, such as `['my_module/api_report']`. Read [Scripts from report libraries](#scripts-from-report-libraries) before you add one. |
+| `deriver` | None | A deriver class that makes several reports from 1 class, such as 1 report per configured endpoint. |
+
+A report can also override the following methods:
+
+| Method | Default | Description |
+|---|---|---|
+| `access()` | `TRUE` | If `FALSE`, the page leaves the report out and the callback URL returns 403. |
+| `build()` | Empty | A render array that the page shows below the table. |
+| `getLibraries()` | The `libraries` property | The libraries to attach, for a report that picks them at runtime. |
+
+To change the report of another module, implement `hook_integration_report_info_alter()`, as [integration_report.api.php](integration_report.api.php) shows.
 
 ### Report results
 
@@ -163,10 +160,57 @@ Click a row to show or hide its messages.
 
 ### Examples
 
-[integration_report.api.php](integration_report.api.php) documents the methods that a report class implements. The Integration Report Example module in `modules/integration_report_example` holds 2 working reports. Enable it to see them on the page:
+[integration_report.api.php](integration_report.api.php) documents the attribute, the methods that a report implements and the alter hook. The Integration Report Example module in `modules/integration_report_example` holds 2 working reports. Enable it to see them on the page:
 
 ```bash
 drush pm:install integration_report_example
+```
+
+### Upgrade from 2.x
+
+In 3.x, a report is a plugin instead of a tagged service. 3.x requires Drupal 11.5 or newer, which autowires plugin constructors. To move a 2.x report:
+
+1. Move the class into `src/Plugin/IntegrationReport/`, and change its namespace to `Drupal\my_module\Plugin\IntegrationReport`.
+2. Replace `info()` with an `#[IntegrationReport]` attribute. Add an `id`, and rename `name` to `label`, `use_callback` to `useCallback` and `secure_callback` to `secureCallback`.
+3. Change the constructor to take `array $configuration, string $plugin_id, mixed $plugin_definition` and then your own services. Pass the first 3 arguments to `parent::__construct()`, and remove the `TranslationInterface` and `RendererInterface` arguments.
+4. Delete the report's entry from the `services.yml` file of your module.
+5. Move the `priority` of the service tag to the `weight` of the attribute, with its sign flipped. In 2.x a higher priority came first, and in 3.x a lower weight comes first.
+6. Replace the `js` URL with a library in the `*.libraries.yml` file of your module, and list the library in `libraries`. For a script on another host, declare it in the library with `type: external`.
+7. Replace `statusPage()` with `build()`, which returns `['#markup' => $markup]` or another render array.
+8. Replace the `access` key of `info()` with an `access()` method.
+9. Update any code that builds the callback URL or reads the page markup. The URL and the `data-status-result` and `data-debug-result` attributes hold the plugin ID in place of the short class name.
+
+A 2.x report before the move:
+
+```php
+class MyApiReport extends IntegrationReportBase {
+
+  public function __construct(TranslationInterface $translation, RendererInterface $renderer, protected ClientInterface $httpClient) {
+    parent::__construct($translation, $renderer);
+  }
+
+  public function info(): array {
+    return ['name' => $this->t('My API'), 'js' => '/modules/custom/my_module/js/api.js'];
+  }
+
+}
+```
+
+The same report in 3.x:
+
+```php
+#[IntegrationReport(
+  id: 'my_module_api',
+  label: new TranslatableMarkup('My API'),
+  libraries: ['my_module/api_report'],
+)]
+class MyApiReport extends IntegrationReportBase {
+
+  public function __construct(array $configuration, string $plugin_id, mixed $plugin_definition, protected ClientInterface $httpClient) {
+    parent::__construct($configuration, $plugin_id, $plugin_definition);
+  }
+
+}
 ```
 
 ## Contributing
@@ -185,21 +229,22 @@ A report's messages can hold text from the service it checks, such as an error f
 
 - **Messages from `callback()`**: the callback page renders them as an item list, which escapes plain strings. The report page accepts the result only from its own origin. Before it inserts the messages, it keeps only list, text and link tags. On those tags, it keeps only the `href`, `title` and `class` attributes. It drops `script`, `style`, `iframe`, `object`, `embed` and form elements with their content, and removes links with a `data:`, `javascript:` or `vbscript:` URL.
 - **Report name and response time**: inserted as plain text.
-- **Markup from `statusPage()`**: filtered with `Xss::filterAdmin()`, which removes `script`, `style` and `iframe` elements, `on*` and `style` attributes and `javascript:` URLs. The filter keeps tags such as `img` and `a`, so escape text from the service you check with `Html::escape()` before you add it. To load a script for the report, use the `js` setting.
-- **Script from the `js` setting**: runs on the page as it is. [Scripts from the `js` setting](#scripts-from-the-js-setting) covers what the script can do.
+- **Exceptions from `callback()`**: logged with their full text. The page shows a generic failure message, because exception text can hold credentials or response data.
+- **Render array from `build()`**: rendered by Drupal, which filters a plain-string `#markup` with `Xss::filterAdmin()`. The filter removes `script`, `style` and `iframe` elements, `on*` and `style` attributes and `javascript:` URLs. The filter keeps tags such as `img` and `a`, so put text from the service you check in `#plain_text`, or escape it with `Html::escape()`. Drupal outputs a `Markup` object as it is, so wrap only your own markup in `Markup::create()`. To load a script for the report, use a library.
+- **Scripts from report libraries**: run on the page as they are. [Scripts from report libraries](#scripts-from-report-libraries) covers what a script can do.
 
-### Scripts from the `js` setting
+### Scripts from report libraries
 
-The browser runs the `js` script on the report page with the session of the person viewing the report. That person holds the restricted **Access integration report** permission and is usually an administrator. The script can't read the session cookie, because Drupal marks it `HttpOnly`. It can still send requests as that person, such as submitting an administrator form or reading an administrator page.
+The browser runs the scripts of a report library on the report page with the session of the person viewing the report. That person holds the restricted **Access integration report** permission and is usually an administrator. The script can't read the session cookie, because Drupal marks it `HttpOnly`. It can still send requests as that person, such as submitting an administrator form or reading an administrator page.
 
-When `js` points at a 3rd-party host, the vendor controls the script. If the vendor or its content delivery network (CDN) is compromised, the changed script runs on the report page, and Integration Report can't detect or filter it.
+When a library loads a script from a 3rd-party host, the vendor controls the script. If the vendor or its content delivery network (CDN) is compromised, the changed script runs on the report page, and Integration Report can't detect or filter it.
 
 Every page of your site shares 1 origin and 1 session. A script on the report page can do as much as the same script on any other page that a logged-in administrator opens. The report page adds new exposure in 2 cases:
 
 - Your site loads the script only on the report page.
 - Your site keeps the script away from administrators, for example on administration routes or for administrator roles.
 
-Point `js` at a file in your own codebase, or at a 3rd-party script that your site already loads for logged-in administrators.
+Load scripts from your own codebase, or 3rd-party scripts that your site already loads for logged-in administrators.
 
 ---
 _This repository was created using the [Eddy](https://github.com/drevops/eddy) project template_

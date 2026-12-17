@@ -46,7 +46,7 @@ class IntegrationReportPayloadXssJsTest extends IntegrationReportPayloadJsTestBa
     $this->waitForMarkers($markers);
 
     $this->assertMarkersNotSet($markers);
-    $this->assertTrue($this->getSession()->evaluateScript('document.querySelector(\'iframe[src$="IntegrationReportTestPayload"]\').contentWindow.xssBreakout === undefined'), 'Payload closing the callback page script did not run in the iframe.');
+    $this->assertTrue($this->getSession()->evaluateScript('document.querySelector(\'iframe[src$="integration_report_test_payload"]\').contentWindow.xssBreakout === undefined'), 'Payload closing the callback page script did not run in the iframe.');
 
     $message = static::PAYLOAD_ROW . ' .status-report-message';
     $text = (string) $this->getSession()->evaluateScript('document.querySelector(' . json_encode($message) . ').textContent');
@@ -62,13 +62,13 @@ class IntegrationReportPayloadXssJsTest extends IntegrationReportPayloadJsTestBa
   }
 
   /**
-   * Tests payloads in statusPage() markup.
+   * Tests payloads in the build() markup.
    */
-  public function testStatusPagePayloadsDoNotRun(): void {
+  public function testBuildMarkupPayloadsDoNotRun(): void {
     $markers = ['xssStatusScript', 'xssStatusImg', 'xssStatusSvg', 'xssStatusIframe', 'xssStatusDiv'];
 
     $this->visitReportPage([
-      'status_page' => implode('', [
+      'build_markup' => implode('', [
         '<div class="status-page-safe">Safe <strong>footer</strong></div>',
         '<script>window.xssStatusScript=1</script>',
         '<img src="" onerror="window.xssStatusImg=1">',

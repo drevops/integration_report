@@ -148,12 +148,12 @@ describe('Drupal.IntegrationReport', function () {
   });
 
   describe('statusReceived()', function () {
-    function setupRow(className, withDebug) {
+    function setupRow(reportId, withDebug) {
       const debugMarkup = withDebug
-        ? `<div data-debug-result="${className}" class="open"></div>`
+        ? `<div data-debug-result="${reportId}" class="open"></div>`
         : '';
       document.body.innerHTML = `
-        <div data-status-result="${className}" class="warning">
+        <div data-status-result="${reportId}" class="warning">
           <div class="ajax-progress"><div class="throbber"></div></div>
           <div class="status-report-message"></div>
           <div class="status-report-response">Loading...</div>
@@ -246,6 +246,74 @@ describe('Drupal.IntegrationReport', function () {
       expect(messageHtml).toContain('safe');
       expect(messageHtml).not.toContain('<script');
       expect(messageHtml).not.toContain('window.xss=true');
+    });
+  });
+
+  describe('statusReceived() report IDs', function () {
+    test.each([
+      ['an ampersand', 'health&status'],
+      ['quotes', `say"hi'there`],
+      ['angle brackets', '<b>report</b>'],
+      ['selector characters', 'a"] , [data-x="y'],
+    ])('matches a report ID with %s', function (name, reportId) {
+      const row = document.createElement('div');
+      row.setAttribute('data-status-result', reportId);
+      row.className = 'warning';
+      row.innerHTML =
+        '<div class="status-report-message"></div><div class="status-report-response"></div>';
+      const debug = document.createElement('div');
+      debug.setAttribute('data-debug-result', reportId);
+      debug.className = 'open';
+      document.body.append(row, debug);
+
+      Drupal.IntegrationReport.statusReceived(true, reportId, '', 10);
+
+      expect(row.classList.contains('status-report-complete')).toBe(true);
+      expect(debug.classList.contains('open')).toBe(false);
+    });
+  });
+
+  describe('message handler', function () {
+    function postResult(data, origin) {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          data,
+          origin: origin ?? window.location.origin,
+        }),
+      );
+    }
+
+    beforeEach(function () {
+      document.body.innerHTML = `
+        <div data-status-result="report_a" class="warning">
+          <div class="status-report-message"></div>
+          <div class="status-report-response">Loading...</div>
+        </div>`;
+    });
+
+    test.each([
+      ['a same-origin result', {}, true],
+      [
+        'a result from another origin',
+        { origin: 'https://evil.example' },
+        false,
+      ],
+      ['a message of another type', { type: 'Other' }, false],
+      ['a result for an unknown report', { id: 'report_b' }, false],
+    ])('handles %s', function (name, overrides, expected) {
+      const data = {
+        type: 'IntegrationReportHandler',
+        id: 'report_a',
+        success: true,
+        message: '',
+        time: 5,
+        ...overrides,
+      };
+
+      postResult(data, overrides.origin);
+
+      const row = document.querySelector('[data-status-result="report_a"]');
+      expect(row.classList.contains('status-report-complete')).toBe(expected);
     });
   });
 });

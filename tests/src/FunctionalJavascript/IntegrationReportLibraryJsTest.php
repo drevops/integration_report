@@ -8,11 +8,12 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
 /**
- * Demonstrates an open vulnerability: the 'js' setting script acts as viewer.
+ * Demonstrates an open vulnerability: a report library script acts as viewer.
  *
  * The script runs in the report page with the viewer's session, and the
- * module does not restrict it. A 'js' URL that points at a 3rd-party host
- * gives that host the viewer's permissions while the page is open.
+ * module does not restrict it. A library that loads a script from a
+ * 3rd-party host gives that host the viewer's permissions while the page is
+ * open.
  *
  * Each test passes while the vulnerability exists. The
  * 'integration_report_vulnerability' group selects these tests.
@@ -23,7 +24,7 @@ use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 #[Group('integration_report')]
 #[Group('integration_report_vulnerability')]
 #[RunTestsInSeparateProcesses]
-class IntegrationReportJsSettingJsTest extends IntegrationReportPayloadJsTestBase {
+class IntegrationReportLibraryJsTest extends IntegrationReportPayloadJsTestBase {
 
   /**
    * Tests that the script acts with the viewer's session.
@@ -33,7 +34,7 @@ class IntegrationReportJsSettingJsTest extends IntegrationReportPayloadJsTestBas
    * an admin form as the viewer.
    */
   public function testScriptActsWithViewerSession(): void {
-    $this->visitReportPage(['js' => 'act-as-admin.js'], ['administer users']);
+    $this->visitReportPage(['library' => 'act_as_admin'], ['administer users']);
 
     $this->assertJsCondition('window.integrationReportTestAttack.created === true || window.integrationReportTestAttack.error !== null', 10000);
     $this->assertNull($this->getSession()->evaluateScript('window.integrationReportTestAttack.error'));
@@ -51,7 +52,7 @@ class IntegrationReportJsSettingJsTest extends IntegrationReportPayloadJsTestBas
    * messages as report results.
    */
   public function testScriptForgesAnotherReportResult(): void {
-    $this->visitReportPage(['js' => 'forge-result.js']);
+    $this->visitReportPage(['library' => 'forge_result']);
 
     $this->assertJsCondition('document.querySelector(' . json_encode(static::BYSTANDER_ROW) . ').classList.contains("ok")', 5000);
     $this->assertStringContainsString('Forged by the report script', $this->getSession()->getPage()->find('css', static::BYSTANDER_ROW . ' .status-report-message')->getText());

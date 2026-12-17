@@ -4,120 +4,76 @@ declare(strict_types=1);
 
 namespace Drupal\integration_report;
 
+use Drupal\Component\Plugin\PluginInspectionInterface;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 
 /**
- * Integration Report Interface.
+ * Integration report plugin.
+ *
+ * @see \Drupal\integration_report\Attribute\IntegrationReport
+ * @see \Drupal\integration_report\IntegrationReportBase
+ * @see integration_report.api.php
  */
-interface IntegrationReportInterface {
+interface IntegrationReportInterface extends PluginInspectionInterface {
 
   /**
-   * Returns markup to show below the status table.
-   *
-   * Scripts go in the 'js' setting of info(), not in this markup.
-   *
-   * @return string
-   *   The markup, or an empty string for none.
-   *
-   * @see integration_report.api.php
+   * Returns the name in the report's row.
    */
-  public function statusPage(): string;
+  public function label(): string|TranslatableMarkup;
 
   /**
-   * Callback handler for performing status operations and returning messages.
-   *
-   * @return array<mixed>
-   *   Callback status message.
-   *
-   * @see integration_report.api.php
-   */
-  public function callback(): array;
-
-  /**
-   * Returns the report settings.
-   *
-   * The constructor reads these settings into the report properties.
-   *
-   * @return array<mixed>
-   *   The settings, keyed by 'name', 'description', 'js', 'use_callback',
-   *   'secure_callback' and 'access'. Missing keys take their defaults.
-   *
-   * @see integration_report.api.php
-   */
-  public function info(): array;
-
-  /**
-   * Returns a script that posts the report status to the parent window.
-   *
-   * The status page loads the script in an iframe. The script posts the
-   * status to the parent window, and the status table interprets it.
-   *
-   * @return string
-   *   JavaScript markup that performs a postMessage to the parent window.
-   */
-  public function menuCallback(): string;
-
-  /**
-   * Set name.
-   */
-  public function setName(string|TranslatableMarkup $name): void;
-
-  /**
-   * Get name.
-   */
-  public function getName(): string|TranslatableMarkup;
-
-  /**
-   * Set description.
-   */
-  public function setDescription(string|TranslatableMarkup $description): void;
-
-  /**
-   * Get description.
+   * Returns the text under the name.
    */
   public function getDescription(): string|TranslatableMarkup;
 
   /**
-   * Set js.
+   * Returns the asset libraries that the report page attaches.
+   *
+   * @return string[]
+   *   Library names, as 'extension/name'.
    */
-  public function setJs(string $js_path): void;
+  public function getLibraries(): array;
 
   /**
-   * Get js.
+   * Returns whether the row gets an iframe that runs callback().
    */
-  public function getJs(): ?string;
+  public function usesCallback(): bool;
 
   /**
-   * Set useCallback.
-   */
-  public function setUseCallback(bool $use_callback): void;
-
-  /**
-   * Get useCallback.
-   */
-  public function isUseCallback(): bool;
-
-  /**
-   * Set SecureCallback.
-   */
-  public function setSecureCallback(?bool $secure_callback = NULL): void;
-
-  /**
-   * Get SecureCallback.
+   * Returns whether the iframe URL uses HTTPS.
+   *
+   * @return bool|null
+   *   TRUE for HTTPS, FALSE for HTTP, NULL for the protocol of the page.
    */
   public function isSecureCallback(): ?bool;
 
   /**
-   * Set access.
-   */
-  public function setAccess(bool $access): void;
-
-  /**
-   * Check whether the status check should be available in this environment.
+   * Returns whether the report is available in this environment.
    *
-   * @return bool
-   *   Status check availability.
+   * The report page leaves out a report without access, and its callback URL
+   * returns 403.
    */
   public function access(): bool;
+
+  /**
+   * Runs the check.
+   *
+   * The report page runs this in an iframe. An exception thrown here is
+   * logged, and the row shows a failure.
+   *
+   * @return array<string, mixed>
+   *   The result, with the keys:
+   *   - success: whether the check passed.
+   *   - messages: (optional) a list of strings or markup for the row.
+   */
+  public function callback(): array;
+
+  /**
+   * Returns content to show below the status table.
+   *
+   * @return array<mixed>
+   *   A render array, or an empty array for none.
+   */
+  public function build(): array;
 
 }

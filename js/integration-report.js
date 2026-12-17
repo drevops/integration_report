@@ -148,22 +148,24 @@
     /**
      * Update the status table with a status response.
      *
-     * @param {boolean} passed     - Whether the status is a pass or fail.
-     * @param {string}  className  - The name of the PHP class the status
-     *                             response belongs to.
-     * @param {string}  message    - The messages returned by the status
-     *                             response class callback.
-     * @param {number}  time       - The amount of milliseconds it took to
-     *                             complete the callback.
+     * @param {boolean} passed    - Whether the status is a pass or fail.
+     * @param {string}  reportId  - The plugin ID of the report the status
+     *                            response belongs to.
+     * @param {string}  message   - The messages returned by the report
+     *                            callback.
+     * @param {number}  time      - The amount of milliseconds it took to
+     *                            complete the callback.
      */
-    statusReceived(passed, className, message, time) {
-      const safeClassName = Drupal.checkPlain(String(className));
-      const statusRow = document.querySelector(
-        `[data-status-result="${safeClassName}"]`,
-      );
-      const statusDebug = document.querySelector(
-        `[data-debug-result="${safeClassName}"]`,
-      );
+    statusReceived(passed, reportId, message, time) {
+      // Compare attribute values directly, so a plugin ID with selector or
+      // HTML special characters still matches its row.
+      const id = String(reportId);
+      const statusRow = Array.from(
+        document.querySelectorAll('[data-status-result]'),
+      ).find((el) => el.dataset.statusResult === id);
+      const statusDebug = Array.from(
+        document.querySelectorAll('[data-debug-result]'),
+      ).find((el) => el.dataset.debugResult === id);
       let responseText = '';
 
       if (!statusRow) {
@@ -223,7 +225,7 @@
       if (e.data.type === 'IntegrationReportHandler') {
         Drupal.IntegrationReport.statusReceived(
           e.data.success,
-          e.data.class,
+          e.data.id,
           e.data.message,
           e.data.time,
         );
