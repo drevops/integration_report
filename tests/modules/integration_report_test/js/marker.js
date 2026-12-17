@@ -1,0 +1,1 @@
+window.integrationReportTestJsRan = true;
