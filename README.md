@@ -134,7 +134,7 @@ To add a report that checks an API endpoint from your module `my_module`:
 
 4. Open `/admin/reports/integrations`. Confirm that the **My API** row shows **OK** and the response time.
 
-`callback()` returns 2 keys: `success` is a boolean, and `messages` is a list of strings or `$this->t()` values that the row shows. To add markup below the table, return it as a string from `statusPage()`. That markup isn't escaped, so escape any text from the service you check, for example with `Html::escape()`, before you add it.
+`callback()` returns 2 keys: `success` is a boolean, and `messages` is a list of strings or `$this->t()` values that the row shows. To add markup below the table, return it as a string from `statusPage()`. [How the page handles report output](#how-the-page-handles-report-output) covers what the page escapes.
 
 ### Report settings
 
@@ -175,7 +175,17 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for local development, building the site,
 
 ## Security
 
+Every page of the module requires the **Access integration report** permission. The page lists your site's integrations and runs their checks on each visit, so grant the permission only to trusted roles.
+
 Report a vulnerability privately, as [SECURITY.md](SECURITY.md) describes.
+
+### How the page handles report output
+
+A report's messages can hold text from the service it checks, such as an error from an API response. The page treats each part of a report's output as follows:
+
+- **Messages from `callback()`**: the callback page renders them as an item list, which escapes plain strings. The report page accepts the result only from its own origin. Before it inserts the messages, it keeps only list, text and link tags. On those tags, it keeps only the `href`, `title` and `class` attributes. It drops `script`, `style`, `iframe`, `object`, `embed` and form elements with their content, and removes links with a `data:`, `javascript:` or `vbscript:` URL.
+- **Report name and response time**: inserted as plain text.
+- **Markup from `statusPage()`**: goes onto the page without escaping or filtering. Escape any text from the service you check, for example with `Html::escape()`, before you add it.
 
 ---
 _This repository was created using the [Eddy](https://github.com/drevops/eddy) project template_
