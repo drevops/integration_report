@@ -404,7 +404,7 @@ describe('Drupal.IntegrationReport', function () {
       expect(row('Own').querySelector('.status-report-response').textContent).toBe(
         'OK (5ms)',
       );
-      expect(row('Own').querySelector('.status-report-message li').textContent).toBe(
+      expect(row('Own').querySelector('.status-report-message .item-list > ul > li').textContent).toBe(
         'Script ran.',
       );
       expect(row('Other').classList.contains('warning')).toBe(true);

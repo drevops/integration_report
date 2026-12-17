@@ -286,7 +286,7 @@
       this.statusReceived(
         e.data.success === true,
         frame.getAttribute('data-report-sandbox'),
-        items ? `<ul>${items}</ul>` : '',
+        items ? `<div class="item-list"><ul>${items}</ul></div>` : '',
         Number.isFinite(time) && time >= 0 ? time : 0,
       );
     },
