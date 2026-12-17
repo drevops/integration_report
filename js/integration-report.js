@@ -225,7 +225,7 @@
      * A callback result is accepted only from the page origin. A script result
      * is accepted only from a sandboxed report frame, and only once.
      *
-     * @param {MessageEvent} e - The message event.
+     * @param {MessageEvent} e  - The message event.
      */
     handleMessage(e) {
       const data = e.data;
@@ -250,11 +250,10 @@
     /**
      * Handle a result that a report script posts from its sandboxed frame.
      *
-     * The report class comes from the frame that sent the message, so a
-     * script can only post the result of its own report. Messages are plain
-     * text.
+     * The report class comes from the frame that sent the message, so a script
+     * can only post the result of its own report. Messages are plain text.
      *
-     * @param {MessageEvent} e - The message event.
+     * @param {MessageEvent} e  - The message event.
      */
     sandboxReceived(e) {
       // A sandboxed frame without 'allow-same-origin' posts from the "null"

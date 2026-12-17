@@ -401,12 +401,13 @@ describe('Drupal.IntegrationReport', function () {
       );
 
       expect(row('Own').classList.contains('ok')).toBe(true);
-      expect(row('Own').querySelector('.status-report-response').textContent).toBe(
-        'OK (5ms)',
-      );
-      expect(row('Own').querySelector('.status-report-message .item-list > ul > li').textContent).toBe(
-        'Script ran.',
-      );
+      expect(
+        row('Own').querySelector('.status-report-response').textContent,
+      ).toBe('OK (5ms)');
+      expect(
+        row('Own').querySelector('.status-report-message .item-list > ul > li')
+          .textContent,
+      ).toBe('Script ran.');
       expect(row('Other').classList.contains('warning')).toBe(true);
     });
 
@@ -464,7 +465,11 @@ describe('Drupal.IntegrationReport', function () {
         sandboxMessage(frames.own, { success: true, messages: ['1'], time: 5 }),
       );
       Drupal.IntegrationReport.handleMessage(
-        sandboxMessage(frames.own, { success: false, messages: ['2'], time: 5 }),
+        sandboxMessage(frames.own, {
+          success: false,
+          messages: ['2'],
+          time: 5,
+        }),
       );
 
       expect(row('Own').classList.contains('ok')).toBe(true);
@@ -485,7 +490,9 @@ describe('Drupal.IntegrationReport', function () {
       const items = row('Own').querySelectorAll('li');
       expect(row('Own').querySelector('img')).toBeNull();
       expect(items).toHaveLength(2);
-      expect(items[0].textContent).toBe('<img src=x onerror="window.xss=true">');
+      expect(items[0].textContent).toBe(
+        '<img src=x onerror="window.xss=true">',
+      );
       expect(items[1].textContent).toBe('7');
     });
 
@@ -509,19 +516,23 @@ describe('Drupal.IntegrationReport', function () {
         sandboxMessage(frames.other, { success: true, time: -10 }),
       );
 
-      expect(row('Own').querySelector('.status-report-response').textContent).toBe(
-        'OK (0ms)',
-      );
-      expect(row('Other').querySelector('.status-report-response').textContent).toBe(
-        'OK (0ms)',
-      );
+      expect(
+        row('Own').querySelector('.status-report-response').textContent,
+      ).toBe('OK (0ms)');
+      expect(
+        row('Other').querySelector('.status-report-response').textContent,
+      ).toBe('OK (0ms)');
     });
 
     test('accepts a result without messages', function () {
       const frames = setupPage();
 
       Drupal.IntegrationReport.handleMessage(
-        sandboxMessage(frames.own, { success: true, messages: 'none', time: 5 }),
+        sandboxMessage(frames.own, {
+          success: true,
+          messages: 'none',
+          time: 5,
+        }),
       );
 
       expect(row('Own').classList.contains('ok')).toBe(true);
