@@ -144,7 +144,7 @@ The array that `info()` returns takes the following keys:
 |---|---|---|
 | `name` | Empty | The name in the report's row. |
 | `description` | Empty | The text under the name. |
-| `js` | None | The URL of a JavaScript file that the page loads. See [How the page handles report output](#how-the-page-handles-report-output) before you set it. |
+| `js` | None | The URL of a JavaScript file that the page loads. Read [Scripts from the `js` setting](#scripts-from-the-js-setting) before you set it. |
 | `use_callback` | `TRUE` | If `TRUE`, the row gets an `<iframe>` whose URL runs `callback()`. If `FALSE`, the callback URL returns 404 and the row keeps showing **Loading...**. |
 | `secure_callback` | `NULL` | If `TRUE`, the `<iframe>` URL uses HTTPS. If `FALSE`, it uses HTTP. If `NULL`, it uses the protocol of the report page. |
 | `access` | `TRUE` | If `FALSE`, the page leaves the report out and the callback URL returns 403. |
@@ -186,7 +186,20 @@ A report's messages can hold text from the service it checks, such as an error f
 - **Messages from `callback()`**: the callback page renders them as an item list, which escapes plain strings. The report page accepts the result only from its own origin. Before it inserts the messages, it keeps only list, text and link tags. On those tags, it keeps only the `href`, `title` and `class` attributes. It drops `script`, `style`, `iframe`, `object`, `embed` and form elements with their content, and removes links with a `data:`, `javascript:` or `vbscript:` URL.
 - **Report name and response time**: inserted as plain text.
 - **Markup from `statusPage()`**: filtered with `Xss::filterAdmin()`, which removes `script`, `style` and `iframe` elements, `on*` and `style` attributes and `javascript:` URLs. To load a script for the report, use the `js` setting.
-- **Script from the `js` setting**: runs on the page with the session of the person viewing the report, unfiltered. The script can do anything that person can, such as submit administrator forms. Point `js` only at a file in your own codebase, and keep 3rd-party scripts off the report page.
+- **Script from the `js` setting**: runs on the page as it is. [Scripts from the `js` setting](#scripts-from-the-js-setting) covers what the script can do.
+
+### Scripts from the `js` setting
+
+The browser runs the `js` script on the report page with the session of the person viewing the report. That person holds the restricted **Access integration report** permission and is usually an administrator. The script can't read the session cookie, because Drupal marks it `HttpOnly`. It can still send requests as that person, such as submitting an administrator form or reading an administrator page.
+
+When `js` points at a 3rd-party host, the vendor controls the script. If the vendor or its content delivery network (CDN) is compromised, the changed script runs on the report page, and Integration Report can't detect or filter it.
+
+Every page of your site shares 1 origin and 1 session. A script on the report page can do as much as the same script on any other page that a logged-in administrator opens. The report page adds new exposure in 2 cases:
+
+- Your site loads the script only on the report page.
+- Your site keeps the script away from administrators, for example on administration routes or for administrator roles.
+
+Point `js` at a file in your own codebase, or at a 3rd-party script that your site already loads for logged-in administrators.
 
 ---
 _This repository was created using the [Eddy](https://github.com/drevops/eddy) project template_
