@@ -24,7 +24,7 @@ final class IntegrationBuilder {
   /**
    * The pattern that check and step IDs match.
    */
-  const string ID_PATTERN = '/^[a-z0-9_]+$/';
+  const string ID_PATTERN = '/^[a-z0-9_]+$/D';
 
   /**
    * The check builders, keyed by check ID, in the order they were added.

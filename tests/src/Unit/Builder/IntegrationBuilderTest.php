@@ -92,6 +92,7 @@ class IntegrationBuilderTest extends UnitTestCase {
       'uppercase' => ['Api', 'The check ID "Api" must contain only lowercase letters, digits and underscores.'],
       'slash' => ['api/v2', 'The check ID "api/v2" must contain only lowercase letters, digits and underscores.'],
       'markup' => ['<b>', 'The check ID "<b>" must contain only lowercase letters, digits and underscores.'],
+      'trailing newline' => ["api_v2\n", "The check ID \"api_v2\n\" must contain only lowercase letters, digits and underscores."],
     ];
   }
 
@@ -118,6 +119,7 @@ class IntegrationBuilderTest extends UnitTestCase {
       'duplicate' => ['reachable', 'Check "api" already has a step with ID "reachable".'],
       'empty' => ['', 'The step ID "" must contain only lowercase letters, digits and underscores.'],
       'space' => ['two words', 'The step ID "two words" must contain only lowercase letters, digits and underscores.'],
+      'trailing newline' => ["answers\n", "The step ID \"answers\n\" must contain only lowercase letters, digits and underscores."],
     ];
   }
 
