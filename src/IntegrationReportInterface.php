@@ -12,7 +12,14 @@ use Drupal\Core\StringTranslation\TranslatableMarkup;
 interface IntegrationReportInterface {
 
   /**
-   * Status page callback for injecting markup into status table suffix.
+   * Returns markup to show below the status table.
+   *
+   * The markup passes through \Drupal\Component\Utility\Xss::filterAdmin(),
+   * which removes script and style elements, iframes and event attributes.
+   * The 'js' setting of info() loads a script for the report.
+   *
+   * @return string
+   *   The markup, or an empty string for none.
    *
    * @see integration_report.api.php
    */
