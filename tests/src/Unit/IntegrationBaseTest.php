@@ -110,6 +110,25 @@ class IntegrationBaseTest extends UnitTestCase {
     $this->assertSame(1, $integration->defineCalls);
   }
 
+  /**
+   * Test that a failed build is not cached, so every call throws.
+   */
+  public function testFailedBuildIsNotCached(): void {
+    $integration = new TestIntegrationWithEmptyCheck([], 'test_integration', []);
+
+    foreach ([1, 2] as $attempt) {
+      try {
+        $integration->getChecks();
+        $this->fail('A check without steps was built.');
+      }
+      catch (\LogicException $exception) {
+        $this->assertSame('Check "api" has no steps.', $exception->getMessage());
+      }
+
+      $this->assertSame($attempt, $integration->defineCalls);
+    }
+  }
+
 }
 
 /**
@@ -142,6 +161,26 @@ class TestIntegrationWithChecks extends IntegrationBase {
     $step = new CallbackStep('step', 'Step', static fn(): StepResult => StepResult::pass());
     $integration->check('api', 'API')->step($step);
     $integration->check('webhooks', 'Webhooks')->step($step);
+  }
+
+}
+
+/**
+ * Integration whose only check has no steps.
+ */
+class TestIntegrationWithEmptyCheck extends IntegrationBase {
+
+  /**
+   * The number of calls to define().
+   */
+  public int $defineCalls = 0;
+
+  /**
+   * {@inheritdoc}
+   */
+  public function define(IntegrationBuilder $integration): void {
+    $this->defineCalls++;
+    $integration->check('api', 'API');
   }
 
 }

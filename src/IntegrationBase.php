@@ -98,11 +98,14 @@ abstract class IntegrationBase extends PluginBase implements IntegrationInterfac
     if ($this->checks === NULL) {
       $builder = new IntegrationBuilder();
       $this->define($builder);
-      $this->checks = [];
+      $checks = [];
 
       foreach ($builder->build() as $check) {
-        $this->checks[$check->id] = $check;
+        $checks[$check->id] = $check;
       }
+
+      // Cache only a complete set, so a failed build throws on every call.
+      $this->checks = $checks;
     }
 
     return $this->checks;
