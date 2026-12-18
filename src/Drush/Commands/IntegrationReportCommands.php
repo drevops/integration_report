@@ -90,12 +90,25 @@ final class IntegrationReportCommands extends DrushCommands {
     };
 
     return [
-      'integration' => (string) $reported->integration->label,
-      'check' => (string) $check->label,
+      'integration' => $this->toTerminalText((string) $reported->integration->label),
+      'check' => $this->toTerminalText((string) $check->label),
       'status' => $status,
       'time' => $check->time(),
-      'message' => $message,
+      'message' => $this->toTerminalText($message),
     ];
+  }
+
+  /**
+   * Replaces control characters with spaces.
+   *
+   * A step message can hold text from the service it checks, and escape
+   * sequences in it would restyle or rewrite the terminal output.
+   *
+   * @param string $text
+   *   The text.
+   */
+  protected function toTerminalText(string $text): string {
+    return (string) preg_replace('/[\x00-\x1F\x7F\x{80}-\x{9F}]/u', ' ', $text);
   }
 
 }

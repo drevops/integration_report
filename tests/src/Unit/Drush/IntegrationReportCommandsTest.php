@@ -39,6 +39,7 @@ class IntegrationReportCommandsTest extends UnitTestCase {
         new CheckResult('login', [StepResult::pass()->forStep('a', 'Page', 5), StepResult::fail('Timed out.')->forStep('b', 'Login form', 7)], 100, 'Login'),
         new CheckResult('logout', [StepResult::fail(Markup::create('<em>HTTP 500</em>'))->forStep('a', 'Logout', 3)], 100, 'Logout'),
         new CheckResult('token', [StepResult::fail()->forStep('a', 'Token issued', 2)], 100, 'Token'),
+        new CheckResult('escape', [StepResult::fail("Red \e[31mFAIL\e[0m\r\nPass \u{9B}2J")->forStep('a', "Step\x07", 1)], 100, "Esc\ttab"),
       ], 'SSO'),
     ]);
 
@@ -54,6 +55,7 @@ class IntegrationReportCommandsTest extends UnitTestCase {
       ['integration' => 'SSO', 'check' => 'Login', 'status' => 'Fail', 'time' => 12, 'message' => 'Login form: Timed out.'],
       ['integration' => 'SSO', 'check' => 'Logout', 'status' => 'Fail', 'time' => 3, 'message' => 'Logout: HTTP 500'],
       ['integration' => 'SSO', 'check' => 'Token', 'status' => 'Fail', 'time' => 2, 'message' => 'Token issued'],
+      ['integration' => 'SSO', 'check' => 'Esc tab', 'status' => 'Fail', 'time' => 1, 'message' => 'Step : Red  [31mFAIL [0m  Pass  2J'],
     ], $rows);
   }
 
