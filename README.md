@@ -1,15 +1,15 @@
 <div align="center">
   <a href="" rel="noopener">
-  <img width=200px height=200px src="logo.png" alt="Integration Report Drupal module"></a>
+  <img width=200px height=200px src="logo.png" alt="Integration Report logo"></a>
 </div>
 
-<h1 align="center">Integration Report Drupal module</h1>
+<h1 align="center">Integration Report</h1>
 
 <div align="center">
 
 [![GitHub Issues](https://img.shields.io/github/issues/drevops/integration_report.svg)](https://github.com/drevops/integration_report/issues)
 [![GitHub Pull Requests](https://img.shields.io/github/issues-pr/drevops/integration_report.svg)](https://github.com/drevops/integration_report/pulls)
-[![Test](https://github.com/drevops/integration_report/actions/workflows/test.yml/badge.svg)](https://github.com/drevops/integration_report/actions/workflows/test.yml)
+[![Build, test and deploy](https://github.com/drevops/integration_report/actions/workflows/test.yml/badge.svg)](https://github.com/drevops/integration_report/actions/workflows/test.yml)
 [![codecov](https://codecov.io/gh/drevops/integration_report/graph/badge.svg)](https://codecov.io/gh/drevops/integration_report)
 ![GitHub release (latest by date)](https://img.shields.io/github/v/release/drevops/integration_report)
 ![License: GPL-2.0-or-later](https://img.shields.io/badge/license-GPL--2.0--or--later-orange.svg)
@@ -27,29 +27,30 @@
 
 ![The Integration report page with 2 example reports, each showing OK and its response time](.github/assets/screenshot.png)
 
-Integration Report checks the 3rd-party services your Drupal site calls and shows every result on 1 page. You write a report class for each API endpoint, and the page shows each report's result, response time and messages. You can also write a report for a module that has no status page of its own.
+**Integration Report** shows on 1 page whether the 3rd-party services your Drupal site calls are working. It's for developers and site maintainers whose sites depend on outside APIs. You write a report class for each API endpoint, and the page shows each report's result, response time and messages. You can also write a report for a module that has no status page of its own.
 
 ## Features
 
-- 1 page lists every report: **Reports > Integration report**, at `/admin/reports/integrations`.
-- Each report's check loads in its own `<iframe>`, which suits checks that redirect, such as single sign-on (SSO).
-- A report can add its own JavaScript file and markup below the table.
-- A report whose `info()` returns `'access' => FALSE` stays off the page, such as in production.
+- **All checks on 1 page** - See the result, response time and messages of every integration check in 1 place.
+- **Checks in your code** - Write each check as a PHP class in your own module, so it ships with your site's code.
+- **Isolated checks** - Each check loads in its own `<iframe>`, so checks that redirect, such as single sign-on (SSO), still work.
+- **Custom scripts and markup** - Add a JavaScript file and extra markup below the table for any report.
+- **Per-environment reports** - Turn a report off in the environments where it doesn't apply, such as production.
 
 ## Installation
-
-The module requires Drupal 11.4 or newer, or Drupal 12, and PHP 8.3 or newer. Install it with Composer and enable it with Drush:
 
 ```bash
 composer require drupal/integration_report
 drush pm:install integration_report
 ```
 
-Grant the **Access integration report** permission to the roles that use the page. Drupal marks this permission as restricted, so grant it only to trusted roles.
+## Post-installation
 
-## Usage
+1. Grant the **Access integration report** permission to the roles that use the page. Drupal marks this permission as restricted, so grant it only to trusted roles.
+2. Add a report for each service you want to check, as [Add a report](#add-a-report) describes.
+3. Open **Reports > Integration report** at `/admin/reports/integrations`.
 
-A report is a class that extends `IntegrationReportBase`, registered as a service with the `integration_report` tag.
+Integration Report has no settings page. A report is a class that extends `IntegrationReportBase`, registered as a service with the `integration_report` tag.
 
 ### Add a report
 
@@ -161,13 +162,26 @@ Each row starts amber with **Loading...** in its **Result** column. The row chan
 
 Click a row to show or hide its messages.
 
-### Examples
+## Additional requirements
 
-[integration_report.api.php](integration_report.api.php) documents the methods that a report class implements. The Integration Report Example module in `modules/integration_report_example` holds 2 working reports. Enable it to see them on the page:
+None.
 
-```bash
-drush pm:install integration_report_example
-```
+## Recommended modules
+
+None.
+
+## Similar projects
+
+None.
+
+## Supporting this project
+
+- [GitHub Sponsors for DrevOps](https://github.com/sponsors/drevops) - Funds DrevOps, the maintainers of Integration Report.
+
+## Community documentation
+
+- [integration_report.api.php](integration_report.api.php) - Documents the methods that a report class implements.
+- [Integration Report Example module](modules/integration_report_example) - Holds 2 working reports. Run `drush pm:install integration_report_example` to add them to the page.
 
 ## Contributing
 
@@ -176,8 +190,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for local development, building the site,
 ## Security
 
 Every page of the module requires the **Access integration report** permission. The page lists your site's integrations and runs their checks on each visit, so grant the permission only to trusted roles.
-
-Report a vulnerability privately, as [SECURITY.md](SECURITY.md) describes.
 
 ### How the page handles report output
 
@@ -200,6 +212,8 @@ Every page of your site shares 1 origin and 1 session. A script on the report pa
 - Your site keeps the script away from administrators, for example on administration routes or for administrator roles.
 
 Point `js` at a file in your own codebase, or at a 3rd-party script that your site already loads for logged-in administrators.
+
+Report a vulnerability privately, as [SECURITY.md](SECURITY.md) describes.
 
 ---
 _This repository was created using the [Eddy](https://github.com/drevops/eddy) project template_
