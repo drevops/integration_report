@@ -25,7 +25,7 @@ use Drupal\integration_report_test\PayloadBrowserData;
  * It has a server check, 'payload'. Each message becomes a passing step, and a
  * last 'result' step passes or fails as the payload says. With a 'browser'
  * script it also has a browser check, 'browser', with the server calls 'echo'
- * and 'throw'.
+ * 'throw' and 'bad_utf8'.
  *
  * The 'integration_report_test.payload' state value is an array with these
  * optional keys:
@@ -113,7 +113,8 @@ class PayloadTestIntegration extends IntegrationBase {
         ->page(BrowserPage::from($payload['browser_page'] ?? 'minimal'))
         ->data(new PayloadBrowserData('from-php'))
         ->serverCall('echo', static fn(ServerCallRequest $request): ServerCallResponse => ServerCallResponse::create(['echo' => $request->payload()]))
-        ->serverCall('throw', static fn(): ServerCallResponse => throw new \RuntimeException('Secret token abc123 rejected.'));
+        ->serverCall('throw', static fn(): ServerCallResponse => throw new \RuntimeException('Secret token abc123 rejected.'))
+        ->serverCall('bad_utf8', static fn(): ServerCallResponse => ServerCallResponse::create(['value' => "\xB1"]));
     }
   }
 

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Drupal\integration_report\Controller;
 
-use Drupal\Component\Serialization\Json;
 use Drupal\Core\Controller\ControllerBase;
 use Drupal\Core\Routing\RouteMatchInterface;
 use Drupal\Core\Utility\Error;
@@ -146,6 +145,12 @@ class BrowserCheckController extends ControllerBase {
       if (!$answer instanceof ServerCallResponse && $plugin instanceof ServerCallHandlerInterface) {
         $answer = $plugin->handleServerCall($definition->id, $call);
       }
+
+      if (!$answer instanceof ServerCallResponse) {
+        return $this->error('The check has no such server call.', 404);
+      }
+
+      $json = json_encode($answer, JSON_THROW_ON_ERROR | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT);
     }
     catch (\Throwable $exception) {
       // The exception text can hold credentials or response data, so it goes
@@ -155,11 +160,7 @@ class BrowserCheckController extends ControllerBase {
       return $this->error('The server call failed. The site log has the details.', 500);
     }
 
-    if (!$answer instanceof ServerCallResponse) {
-      return $this->error('The check has no such server call.', 404);
-    }
-
-    return new JsonResponse(Json::decode(Json::encode($answer)), 200, static::NO_CACHE_HEADERS);
+    return JsonResponse::fromJsonString($json, 200, static::NO_CACHE_HEADERS);
   }
 
   /**

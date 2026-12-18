@@ -154,7 +154,7 @@ class IntegrationPluginManagerTest extends KernelTestBase {
     $this->assertStringEndsWith('/integration_report_test/js/marker.js', $check->browser->script);
     $this->assertSame(BrowserPage::Anonymous, $check->browser->page);
     $this->assertSame(['marker' => 'from-php'], $check->browser->data?->jsonSerialize());
-    $this->assertSame(['echo', 'throw'], $check->browser->serverCallNames());
+    $this->assertSame(['echo', 'throw', 'bad_utf8'], $check->browser->serverCallNames());
 
     $this->assertFalse($integration->getCheck('payload')?->isBrowser());
   }
