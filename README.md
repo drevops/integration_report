@@ -1,15 +1,15 @@
 <div align="center">
   <a href="" rel="noopener">
-  <img width=200px height=200px src="logo.png" alt="Integration Report Drupal module"></a>
+  <img width=200px height=200px src="logo.png" alt="Integration Report logo"></a>
 </div>
 
-<h1 align="center">Integration Report Drupal module</h1>
+<h1 align="center">Integration Report</h1>
 
 <div align="center">
 
 [![GitHub Issues](https://img.shields.io/github/issues/drevops/integration_report.svg)](https://github.com/drevops/integration_report/issues)
 [![GitHub Pull Requests](https://img.shields.io/github/issues-pr/drevops/integration_report.svg)](https://github.com/drevops/integration_report/pulls)
-[![Test](https://github.com/drevops/integration_report/actions/workflows/test.yml/badge.svg)](https://github.com/drevops/integration_report/actions/workflows/test.yml)
+[![Build, test and deploy](https://github.com/drevops/integration_report/actions/workflows/test.yml/badge.svg)](https://github.com/drevops/integration_report/actions/workflows/test.yml)
 [![codecov](https://codecov.io/gh/drevops/integration_report/graph/badge.svg)](https://codecov.io/gh/drevops/integration_report)
 ![GitHub release (latest by date)](https://img.shields.io/github/v/release/drevops/integration_report)
 ![License: GPL-2.0-or-later](https://img.shields.io/badge/license-GPL--2.0--or--later-orange.svg)
@@ -27,18 +27,18 @@
 
 ![The Integration report page with 2 example reports, each showing OK and its response time](.github/assets/screenshot.png)
 
-Integration Report checks the 3rd-party services your Drupal site calls and shows every result on 1 page. You write an integration plugin for each service, and define its checks and their steps. The page shows each check's result, time and step results. You can also write an integration for a module that has no status page of its own.
+**Integration Report** checks the 3rd-party services your Drupal site calls and shows every result on 1 page. It's for developers and site maintainers whose sites depend on outside APIs. You write an integration plugin for each service, and define its checks and their steps. The page shows each check's result, time and step results. You can also write an integration for a module that has no status page of its own.
 
 ## Features
 
-- 1 page lists every integration: **Reports > Integration report**, at `/admin/reports/integrations`.
-- An integration is 1 plugin class with an `#[Integration]` attribute, and it needs no service definition.
-- An integration defines its checks with a typed builder, and each check runs its steps in order.
-- Shipped step classes check an HTTP status or the text of a response, and a custom step is 1 PHP method.
-- Each check runs in its own `<iframe>`, which suits checks that redirect, such as single sign-on (SSO).
-- A browser check runs a script in a sandboxed `<iframe>`, for things that only work in a browser, such as a vendor's JavaScript. The script can ask the site to run named server calls.
-- An integration or a single check can stay off the page, such as in production.
-- Another module can hide or reorder integrations with `hook_integration_report_info_alter()`.
+- **All checks on 1 page** - **Reports > Integration report**, at `/admin/reports/integrations`, lists every integration.
+- **Plugin per integration** - An integration is 1 plugin class with an `#[Integration]` attribute, and it needs no service definition.
+- **Typed checks and steps** - An integration defines its checks with a typed builder, and each check runs its steps in order.
+- **Ready-made steps** - Shipped step classes check an HTTP status or the text of a response, and a custom step is 1 PHP method.
+- **Isolated checks** - Each check runs in its own `<iframe>`, which suits checks that redirect, such as single sign-on (SSO).
+- **Browser checks** - A browser check runs a script in a sandboxed `<iframe>`, such as a vendor's JavaScript. The script can ask the site to run named server calls.
+- **Per-environment checks** - An integration or a single check can stay off the page, such as in production.
+- **Alter hook** - Another module can hide or reorder integrations with `hook_integration_report_info_alter()`.
 
 ## Installation
 
@@ -49,7 +49,13 @@ composer require drupal/integration_report
 drush pm:install integration_report
 ```
 
-Grant the **Access integration report** permission to the roles that use the page. Drupal marks this permission as restricted, so grant it only to trusted roles.
+## Post-installation
+
+1. Grant the **Access integration report** permission to the roles that use the page. Drupal marks this permission as restricted, so grant it only to trusted roles.
+2. Add an integration for each service you want to check, as [Add an integration](#add-an-integration) describes.
+3. Open **Reports > Integration report** at `/admin/reports/integrations`.
+
+Integration Report has no settings page.
 
 ## Usage
 
@@ -266,14 +272,6 @@ After a step fails, the remaining steps of the check don't run, and the row list
 - **1 check per thing that breaks on its own.** If a failure needs a different fix or a different person, it's a separate check, such as "Payments API" and "Webhooks".
 - **Steps follow a real request:** reach the service, sign in, do a real operation, then check the answer. Make each step test 1 thing, so the failed step names what broke.
 
-### Examples
-
-[integration_report.api.php](integration_report.api.php) documents the attribute, the methods that an integration implements and the alter hook. The Integration Report Example module in `modules/integration_report_example` holds 2 working integrations. Enable it to see them on the page:
-
-```bash
-drush pm:install integration_report_example
-```
-
 ### Upgrade from 2.x
 
 In 3.x, an integration is a plugin instead of a tagged service, and it defines checks and steps instead of a `callback()` method. 3.x requires Drupal 11.5 or newer, which autowires plugin constructors. To move a 2.x report:
@@ -328,6 +326,27 @@ class MyApiIntegration extends IntegrationBase {
 }
 ```
 
+## Additional requirements
+
+None.
+
+## Recommended modules
+
+None.
+
+## Similar projects
+
+None.
+
+## Supporting this project
+
+- [GitHub Sponsors for DrevOps](https://github.com/sponsors/drevops) - Funds DrevOps, the maintainers of Integration Report.
+
+## Community documentation
+
+- [integration_report.api.php](integration_report.api.php) - Documents the attribute, the methods that an integration implements and the alter hook.
+- [Integration Report Example module](modules/integration_report_example) - Holds 2 working integrations. Run `drush pm:install integration_report_example` to add them to the page.
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for local development, building the site, checking coding standards and running the tests. Maintainers release new versions as [RELEASING.md](RELEASING.md) describes.
@@ -335,8 +354,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for local development, building the site,
 ## Security
 
 Every page of the module requires the **Access integration report** permission. The page lists your site's integrations and runs their checks on each visit, so grant the permission only to trusted roles.
-
-Report a vulnerability privately, as [SECURITY.md](SECURITY.md) describes.
 
 ### How the page handles report output
 
@@ -357,6 +374,8 @@ The script can't read the report page, your site's cookies or its storage. It ca
 The frame's page renders for an anonymous visitor. The site first checks that the person viewing the report may see the check. It then renders the page and its `drupalSettings` as the anonymous user.
 
 The report page accepts a message only from the frame of its own check, and takes the check from that frame, never from the message. It forwards a server call only when the check lists its name, or when the integration implements `ServerCallHandlerInterface`. It sends the call with the viewer's session and a CSRF token. The site runs the handler only after it checks the permission, and the access of the integration and the check.
+
+Report a vulnerability privately, as [SECURITY.md](SECURITY.md) describes.
 
 ---
 _This repository was created using the [Eddy](https://github.com/drevops/eddy) project template_
