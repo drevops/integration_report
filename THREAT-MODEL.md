@@ -25,8 +25,8 @@
 - A2 Report results and the list of integrations: names, endpoints, messages and response times disclose a site's 3rd-party dependencies and their health.
 - A3 Outbound calls of steps: each check run makes requests with the site's credentials and quota for that service (assumed: integration classes hold API credentials).
 - A4 Deploy credentials: `DEPLOY_SSH_KEY` pushes to the Drupal.org project repository, from which every site that installs the module gets its code.
-- A6 Stored results and notifications: the key-value collection `integration_report.last_results` holds the last status, failed step label and plain-text message of each check that a scheduled run ran, and the notification emails carry the same text to the recipients in `integration_report.settings`.
 - A5 Repository and CI integrity: the `GITHUB_TOKEN` of each job (`contents: write` in `draft-release-notes.yml`), `CODECOV_TOKEN`, the Actions caches and the version tags.
+- A6 Stored results and notifications: the key-value collection `integration_report.last_results` holds the last status, failed step label and plain-text message of each check that a scheduled run ran, and the notification emails carry the same text to the recipients in `integration_report.settings`.
 
 ## Wanted
 - W1 Script runs in a report viewer's browser from data that a 3rd-party endpoint or another origin controls: a step result, a postMessage or a reflected path segment. Where: S1, S2, S3. Why: A1 is the most valuable asset the module touches. (assumed)
