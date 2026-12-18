@@ -204,28 +204,306 @@
         spinner.remove();
       }
     },
+    // The postMessage type of the frames of browser checks.
+    BROWSER_MESSAGE_TYPE: 'IntegrationReportBrowser',
+
+    // A browser check that sends no 'done' within this many milliseconds
+    // fails.
+    BROWSER_TIMEOUT: 30000,
+
+    // The most steps that the page accepts from 1 browser check.
+    BROWSER_MAX_STEPS: 100,
+
+    // The state of each browser check, keyed by check key.
+    browserStates: new Map(),
+
+    /**
+     * Handle a postMessage on the report page.
+     *
+     * A server check result is accepted only from the page origin. A browser
+     * check message is accepted only from that check's sandboxed frame.
+     *
+     * @param {MessageEvent} e  - The message event.
+     */
+    handleMessage(e) {
+      const data = e.data;
+
+      if (!data || typeof data !== 'object') {
+        return;
+      }
+
+      if (data.type === this.BROWSER_MESSAGE_TYPE) {
+        this.browserMessage(e);
+        return;
+      }
+
+      if (
+        e.origin === window.location.origin &&
+        data.type === 'IntegrationReportHandler'
+      ) {
+        this.statusReceived(data.status, data.id, data.message, data.time);
+      }
+    },
+
+    /**
+     * Returns the settings of a browser check from drupalSettings.
+     *
+     * @param {string} key  - The check key.
+     * @return {Object | null} The settings, or null for an unknown check.
+     */
+    browserSettings(key) {
+      const settings =
+        ((window.drupalSettings || {}).integrationReport || {}).browserChecks ||
+        {};
+
+      return Object.prototype.hasOwnProperty.call(settings, key)
+        ? settings[key]
+        : null;
+    },
+
+    /**
+     * Returns the state of a browser check, created on first use.
+     *
+     * @param {string} key  - The check key.
+     * @return {Object} The state.
+     */
+    browserState(key) {
+      if (!this.browserStates.has(key)) {
+        this.browserStates.set(key, {
+          steps: [],
+          ids: new Set(),
+          finished: false,
+          timer: null,
+        });
+      }
+
+      return this.browserStates.get(key);
+    },
+
+    /**
+     * Handle a message from the frame of a browser check.
+     *
+     * The check comes from the frame that sent the message, never from the
+     * message.
+     *
+     * @param {MessageEvent} e  - The message event.
+     */
+    browserMessage(e) {
+      // A frame without 'allow-same-origin' posts from the "null" origin.
+      if (e.origin !== 'null' || !e.source) {
+        return;
+      }
+
+      const frame = Array.from(
+        document.querySelectorAll('iframe[data-browser-check]'),
+      ).find((el) => el.contentWindow === e.source);
+
+      if (!frame) {
+        return;
+      }
+
+      const key = frame.dataset.browserCheck;
+      const settings = this.browserSettings(key);
+      const state = this.browserState(key);
+
+      if (!settings || state.finished) {
+        return;
+      }
+
+      if (e.data.kind === 'step') {
+        this.browserStep(state, e.data);
+      } else if (e.data.kind === 'serverCall') {
+        this.serverCall(frame, key, settings, e.data);
+      } else if (e.data.kind === 'done') {
+        this.browserDone(key, settings);
+      }
+    },
+
+    /**
+     * Record a step result of a browser check.
+     *
+     * @param {Object} state  - The state of the check.
+     * @param {Object} data   - The step message.
+     */
+    browserStep(state, data) {
+      const id = String(data.id);
+
+      if (state.ids.has(id) || state.steps.length >= this.BROWSER_MAX_STEPS) {
+        return;
+      }
+
+      const time = Number(data.time);
+
+      state.ids.add(id);
+      state.steps.push({
+        label: String(data.label).slice(0, 200),
+        status: ['pass', 'fail', 'skipped'].includes(data.status)
+          ? data.status
+          : 'fail',
+        message:
+          data.message === undefined ? '' : String(data.message).slice(0, 1000),
+        time: Number.isFinite(time) && time >= 0 ? Math.round(time) : 0,
+      });
+    },
+
+    /**
+     * Finish a browser check and show its result in its row.
+     *
+     * @param {string} key       - The check key.
+     * @param {Object} settings  - The settings of the check.
+     */
+    browserDone(key, settings) {
+      const state = this.browserState(key);
+
+      if (state.finished) {
+        return;
+      }
+
+      state.finished = true;
+      clearTimeout(state.timer);
+
+      if (state.steps.length === 0) {
+        state.steps.push({
+          label: 'Script',
+          status: 'fail',
+          message: 'The script reported no steps.',
+          time: 0,
+        });
+      }
+
+      const labels = { pass: 'Passed', fail: 'Failed', skipped: 'Skipped' };
+      const time = state.steps.reduce((sum, step) => sum + step.time, 0);
+      let status = time >= Number(settings.slowAfter) ? 'slow' : 'pass';
+
+      if (state.steps.some((step) => step.status === 'fail')) {
+        status = 'fail';
+      }
+
+      const items = state.steps
+        .map((step) => {
+          const message =
+            step.message === '' ? '' : `: ${Drupal.checkPlain(step.message)}`;
+
+          return `<li class="integration-report-step integration-report-step-${step.status}"><span class="integration-report-step-status">${labels[step.status]}</span> ${Drupal.checkPlain(step.label)} (${step.time} ms)${message}</li>`;
+        })
+        .join('');
+
+      this.statusReceived(
+        status,
+        key,
+        `<div class="item-list"><ul>${items}</ul></div>`,
+        time,
+      );
+    },
+
+    /**
+     * Fail a browser check that sends no 'done' in time.
+     *
+     * @param {string} key  - The check key.
+     */
+    startBrowserTimer(key) {
+      const state = this.browserState(key);
+
+      state.timer = setTimeout(() => {
+        if (state.finished) {
+          return;
+        }
+
+        state.steps.push({
+          label: 'Script',
+          status: 'fail',
+          message: `The check did not finish within ${this.BROWSER_TIMEOUT / 1000} seconds.`,
+          time: 0,
+        });
+
+        const settings = this.browserSettings(key);
+
+        if (settings) {
+          this.browserDone(key, settings);
+        }
+      }, this.BROWSER_TIMEOUT);
+    },
+
+    /**
+     * Forward a server call of a browser check to the site.
+     *
+     * Only the names that the check lists go to the site, unless its
+     * integration handles any name. The answer goes back to the frame.
+     *
+     * @param {HTMLIFrameElement} frame     - The frame of the check.
+     * @param {string}            key       - The check key.
+     * @param {Object}            settings  - The settings of the check.
+     * @param {Object}            data      - The server call message.
+     * @return {Promise<void>} Resolves when the answer is posted.
+     */
+    async serverCall(frame, key, settings, data) {
+      const name = String(data.name);
+      const reply = (message) => {
+        // The frame's origin is opaque, so no other target origin matches it.
+        frame.contentWindow.postMessage(
+          {
+            type: this.BROWSER_MESSAGE_TYPE,
+            kind: 'serverCallResult',
+            requestId: data.requestId,
+            ...message,
+          },
+          '*',
+        );
+      };
+
+      const allowed =
+        settings.anyServerCall === true ||
+        (Array.isArray(settings.serverCalls) &&
+          settings.serverCalls.includes(name));
+
+      if (!allowed || !/^[a-z0-9_]+$/.test(name)) {
+        reply({ ok: false, error: 'The check has no such server call.' });
+        return;
+      }
+
+      const separator = key.lastIndexOf('/');
+      const path = [
+        'admin/reports/integrations',
+        encodeURIComponent(key.slice(0, separator)),
+        encodeURIComponent(key.slice(separator + 1)),
+        'server-call',
+        name,
+      ].join('/');
+
+      try {
+        const response = await fetch(Drupal.url(path), {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-Token': window.drupalSettings.integrationReport.csrfToken,
+          },
+          body: JSON.stringify(
+            data.payload && typeof data.payload === 'object'
+              ? data.payload
+              : {},
+          ),
+        });
+        const answer = await response.json();
+
+        if (response.ok) {
+          reply({ ok: true, result: answer });
+        } else {
+          reply({
+            ok: false,
+            error: String(answer.error || 'The server call failed.'),
+          });
+        }
+      } catch {
+        reply({ ok: false, error: 'The server call failed.' });
+      }
+    },
   };
 
-  /**
-   * Respond to postMessages on the page.
-   *
-   * Fire statusReceived only for same-origin messages of the
-   * 'IntegrationReportHandler' type.
-   */
   window.addEventListener(
     'message',
     function handleMessage(e) {
-      if (e.origin !== window.location.origin) {
-        return;
-      }
-      if (e.data.type === 'IntegrationReportHandler') {
-        Drupal.IntegrationReport.statusReceived(
-          e.data.status,
-          e.data.id,
-          e.data.message,
-          e.data.time,
-        );
-      }
+      Drupal.IntegrationReport.handleMessage(e);
     },
     false,
   );
@@ -244,6 +522,14 @@
         el.addEventListener('click', function toggleOpen() {
           this.classList.toggle('open');
         });
+      });
+
+      once(
+        'integration-report-browser',
+        'iframe[data-browser-check]',
+        context,
+      ).forEach(function startTimer(frame) {
+        Drupal.IntegrationReport.startBrowserTimer(frame.dataset.browserCheck);
       });
     },
   };

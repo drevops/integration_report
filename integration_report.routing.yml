@@ -13,3 +13,27 @@ integration_report.check:
     _title: 'Integration report check'
   requirements:
     _permission: 'access integration report'
+
+integration_report.browser:
+  path: '/admin/reports/integrations/{integration}/{check}/browser'
+  defaults:
+    _controller: '\Drupal\integration_report\Controller\BrowserCheckController::page'
+    _title: 'Integration report browser check'
+  requirements:
+    _permission: 'access integration report'
+  options:
+    # The frame page renders in the front-end theme for an anonymous visitor.
+    _admin_route: FALSE
+    # The page returns as 1 response, so placeholders render in place.
+    _no_big_pipe: TRUE
+
+integration_report.server_call:
+  path: '/admin/reports/integrations/{integration}/{check}/server-call/{name}'
+  defaults:
+    _controller: '\Drupal\integration_report\Controller\BrowserCheckController::serverCall'
+  methods: [POST]
+  requirements:
+    _permission: 'access integration report'
+    _csrf_request_header_token: 'TRUE'
+  options:
+    _admin_route: FALSE

@@ -7,4 +7,11 @@ integration_report:
     js/integration-report.js: {preprocess: false}
   dependencies:
     - core/drupal
+    - core/drupalSettings
     - core/once
+
+browser:
+  js:
+    js/integration-report-browser.js: {preprocess: false}
+  dependencies:
+    - core/drupalSettings

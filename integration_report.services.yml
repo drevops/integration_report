@@ -12,3 +12,8 @@ services:
     class: Drupal\integration_report\Runner\CheckRunner
     autowire: true
   Drupal\integration_report\Runner\CheckRunnerInterface: '@integration_report.check_runner'
+
+  integration_report.browser_page_renderer:
+    class: Drupal\integration_report\Browser\BrowserPageRenderer
+    autowire: true
+  Drupal\integration_report\Browser\BrowserPageRendererInterface: '@integration_report.browser_page_renderer'

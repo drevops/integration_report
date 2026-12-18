@@ -10,7 +10,8 @@ use Drupal\integration_report\IntegrationPluginManagerInterface;
 use Drupal\integration_report\Result\ResultStatus;
 use Drupal\integration_report\Runner\CheckRunner;
 use Drupal\integration_report\Runner\CheckRunnerInterface;
-use Drupal\integration_report_example\Plugin\Integration\ExampleLibraryIntegration;
+use Drupal\integration_report\Browser\BrowserPage;
+use Drupal\integration_report_example\Plugin\Integration\ExampleBrowserIntegration;
 use Drupal\integration_report_test\Plugin\Integration\PayloadTestIntegration;
 use Drupal\KernelTests\KernelTestBase;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -52,15 +53,15 @@ class IntegrationPluginManagerTest extends KernelTestBase {
   public function testDefinitions(): void {
     $definitions = $this->manager()->getDefinitions();
 
-    $this->assertEqualsCanonicalizing(['integration_report_example_site', 'integration_report_example_library', 'integration_report_test_payload', 'integration_report_test_bystander'], array_keys($definitions));
+    $this->assertEqualsCanonicalizing(['integration_report_example_site', 'integration_report_example_browser', 'integration_report_test_payload', 'integration_report_test_bystander', 'integration_report_test_catch_all'], array_keys($definitions));
 
-    $example = $definitions['integration_report_example_library'];
-    $this->assertSame(ExampleLibraryIntegration::class, $example['class']);
+    $example = $definitions['integration_report_example_browser'];
+    $this->assertSame(ExampleBrowserIntegration::class, $example['class']);
     $this->assertSame('integration_report_example', $example['provider']);
-    $this->assertSame('Example with a library', (string) $example['label']);
+    $this->assertSame('Example browser check', (string) $example['label']);
     $this->assertSame(1, $example['weight']);
-    $this->assertSame(['integration_report_example/example'], $example['libraries']);
     $this->assertNull($example['https']);
+    $this->assertArrayNotHasKey('libraries', $example);
   }
 
   /**
@@ -88,19 +89,19 @@ class IntegrationPluginManagerTest extends KernelTestBase {
     return [
       'weights from attributes, ties by label' => [
         [],
-        ['integration_report_test_bystander', 'integration_report_example_site', 'integration_report_test_payload', 'integration_report_example_library'],
+        ['integration_report_test_bystander', 'integration_report_test_catch_all', 'integration_report_example_site', 'integration_report_test_payload', 'integration_report_example_browser'],
       ],
       'negative weight first' => [
-        ['integration_report_example_library' => ['weight' => -10]],
-        ['integration_report_example_library', 'integration_report_test_bystander', 'integration_report_example_site', 'integration_report_test_payload'],
+        ['integration_report_example_browser' => ['weight' => -10]],
+        ['integration_report_example_browser', 'integration_report_test_bystander', 'integration_report_test_catch_all', 'integration_report_example_site', 'integration_report_test_payload'],
       ],
       'heavier weight last' => [
         ['integration_report_test_bystander' => ['weight' => 5]],
-        ['integration_report_example_site', 'integration_report_test_payload', 'integration_report_example_library', 'integration_report_test_bystander'],
+        ['integration_report_test_catch_all', 'integration_report_example_site', 'integration_report_test_payload', 'integration_report_example_browser', 'integration_report_test_bystander'],
       ],
       'removed by the alter hook' => [
         ['integration_report_test_payload' => NULL, 'integration_report_example_site' => NULL],
-        ['integration_report_test_bystander', 'integration_report_example_library'],
+        ['integration_report_test_bystander', 'integration_report_test_catch_all', 'integration_report_example_browser'],
       ],
     ];
   }
@@ -110,21 +111,20 @@ class IntegrationPluginManagerTest extends KernelTestBase {
    */
   public function testAlterHook(): void {
     $this->container->get('state')->set('integration_report_test.info_alter', [
-      'integration_report_example_site' => ['https' => TRUE, 'libraries' => ['integration_report_test/marker']],
+      'integration_report_example_site' => ['https' => TRUE],
     ]);
 
     $integration = $this->manager()->getIntegration('integration_report_example_site');
 
     $this->assertNotNull($integration);
     $this->assertTrue($integration->usesHttps());
-    $this->assertSame(['integration_report_test/marker'], $integration->getLibraries());
   }
 
   /**
    * Test that getIntegration() autowires the constructor and finds known IDs.
    */
   public function testGetIntegration(): void {
-    $this->container->get('state')->set('integration_report_test.payload', ['access' => FALSE, 'library' => 'marker']);
+    $this->container->get('state')->set('integration_report_test.payload', ['access' => FALSE]);
 
     $integration = $this->manager()->getIntegration('integration_report_test_payload');
 
@@ -132,10 +132,31 @@ class IntegrationPluginManagerTest extends KernelTestBase {
     $this->assertSame('integration_report_test_payload', $integration->getPluginId());
     $this->assertSame('Payload test integration', (string) $integration->label());
     $this->assertFalse($integration->access(), 'The autowired state service reached the integration.');
-    $this->assertSame(['integration_report_test/marker'], $integration->getLibraries());
 
     $this->assertNull($this->manager()->getIntegration('missing'));
     $this->assertNull($this->manager()->getIntegration(''));
+  }
+
+  /**
+   * Test that a plugin defines a browser check with its data and server calls.
+   */
+  public function testBrowserCheckDefinition(): void {
+    $this->container->get('state')->set('integration_report_test.payload', ['browser' => 'marker.js', 'browser_page' => 'anonymous']);
+
+    $integration = $this->manager()->getIntegration('integration_report_test_payload');
+    $this->assertNotNull($integration);
+
+    $check = $integration->getCheck('browser');
+    $this->assertNotNull($check);
+    $this->assertTrue($check->isBrowser());
+    $this->assertSame([], $check->steps);
+    $this->assertNotNull($check->browser);
+    $this->assertStringEndsWith('/integration_report_test/js/marker.js', $check->browser->script);
+    $this->assertSame(BrowserPage::Anonymous, $check->browser->page);
+    $this->assertSame(['marker' => 'from-php'], $check->browser->data?->jsonSerialize());
+    $this->assertSame(['echo', 'throw'], $check->browser->serverCallNames());
+
+    $this->assertFalse($integration->getCheck('payload')?->isBrowser());
   }
 
   /**

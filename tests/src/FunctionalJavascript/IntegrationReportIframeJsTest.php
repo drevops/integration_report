@@ -22,12 +22,12 @@ class IntegrationReportIframeJsTest extends IntegrationReportJsTestBase {
   protected static $modules = ['integration_report', 'integration_report_example'];
 
   /**
-   * The check keys of the example integrations.
+   * The check keys of the example integrations, with their frame path.
    */
   protected const CHECKS = [
-    'integration_report_example_site/home_page',
-    'integration_report_example_site/content_type',
-    'integration_report_example_library/reachable',
+    'integration_report_example_site/home_page' => 'integration_report_example_site/home_page',
+    'integration_report_example_site/content_type' => 'integration_report_example_site/content_type',
+    'integration_report_example_browser/echo' => 'integration_report_example_browser/echo/browser',
   ];
 
   /**
@@ -45,19 +45,19 @@ class IntegrationReportIframeJsTest extends IntegrationReportJsTestBase {
     $this->assertNotNull($page->find('css', 'table.integration-report-table'), 'Integration report table is present.');
     $this->assertCount(2, $page->findAll('css', 'tr.integration-report-integration'));
 
-    foreach (static::CHECKS as $key) {
+    foreach (static::CHECKS as $key => $frame_path) {
       $row = $page->find('css', '[data-status-result="' . $key . '"]');
       $this->assertNotNull($row, sprintf('Row for %s exists.', $key));
       // A postMessage can resolve a row before this check runs.
       $this->assertTrue($row->hasClass('warning') || $row->hasClass('ok') || $row->hasClass('error'), sprintf('Row for %s has a status class.', $key));
-      $this->assertNotNull($page->find('css', '[data-debug-result="' . $key . '"] iframe[src$="/admin/reports/integrations/' . $key . '"]'), sprintf('Frame for %s exists.', $key));
+      $this->assertNotNull($page->find('css', '[data-debug-result="' . $key . '"] iframe[src$="/admin/reports/integrations/' . $frame_path . '"]'), sprintf('Frame for %s exists.', $key));
     }
 
     // Rows get 'status-report-complete' when their postMessage arrives.
     $this->assertJsCondition('document.querySelectorAll(".status-report-complete").length >= 3', 15000);
     $this->createAutoScreenshot();
 
-    foreach (static::CHECKS as $key) {
+    foreach (array_keys(static::CHECKS) as $key) {
       $row = $page->find('css', '[data-status-result="' . $key . '"]');
       $this->assertTrue($row->hasClass('ok') || $row->hasClass('error') || $row->hasClass('warning'), sprintf('Row for %s resolved.', $key));
       $this->assertStringContainsString('ms)', $row->find('css', '.status-report-response')->getText(), sprintf('Row for %s shows the time.', $key));
@@ -65,8 +65,8 @@ class IntegrationReportIframeJsTest extends IntegrationReportJsTestBase {
       $this->assertGreaterThanOrEqual(1, count($row->findAll('css', 'li.integration-report-step')), sprintf('Row for %s lists its steps.', $key));
     }
 
-    $selector = json_encode('[data-status-result="' . static::CHECKS[0] . '"]');
-    $row = $page->find('css', '[data-status-result="' . static::CHECKS[0] . '"]');
+    $selector = json_encode('[data-status-result="' . array_key_first(static::CHECKS) . '"]');
+    $row = $page->find('css', '[data-status-result="' . array_key_first(static::CHECKS) . '"]');
 
     // A JavaScript click avoids WebDriver compatibility issues.
     $was_open = $row->hasClass('open');

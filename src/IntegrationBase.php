@@ -45,15 +45,6 @@ abstract class IntegrationBase extends PluginBase implements IntegrationInterfac
   /**
    * {@inheritdoc}
    */
-  public function getLibraries(): array {
-    $libraries = $this->getDefinitionValue('libraries');
-
-    return is_array($libraries) ? array_values(array_filter($libraries, is_string(...))) : [];
-  }
-
-  /**
-   * {@inheritdoc}
-   */
   public function usesHttps(): ?bool {
     $https = $this->getDefinitionValue('https');
 
