@@ -508,7 +508,9 @@ describe('Drupal.IntegrationReport', function () {
       send(frame, { kind: 'done' });
 
       expect(row().classList.contains('error')).toBe(true);
-      expect(row().querySelectorAll('li.integration-report-step-fail')).toHaveLength(1);
+      expect(
+        row().querySelectorAll('li.integration-report-step-fail'),
+      ).toHaveLength(1);
     });
 
     test.each([
