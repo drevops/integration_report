@@ -421,6 +421,7 @@ A step's message can hold text from the service it checks, such as an error from
 - **Render array from `build()`**: rendered by Drupal, which filters a plain-string `#markup` with `Xss::filterAdmin()`. The filter removes `script`, `style` and `iframe` elements, `on*` and `style` attributes and `javascript:` URLs. The filter keeps tags such as `img` and `a`, so put text from the service you check in `#plain_text`, or escape it with `Html::escape()`. Drupal outputs a `Markup` object as it is, so wrap only your own markup in `Markup::create()`. To run a script, use a browser check.
 - **Browser check scripts**: run in a sandboxed frame, and their step messages show as plain text. [Browser checks](#browser-checks) covers what a script can reach.
 - **Notification emails and stored results**: hold step messages as plain text, with the tags removed from markup. A notification shows each recipient which checks fail and why, so list only people who may see the report page.
+- **Report link in notification emails**: takes its host from the request that runs cron. Set `trusted_host_patterns` in `settings.php`, or run cron with `drush --uri=https://example.com cron`, so a forged `Host` header can't change the link.
 
 ### Browser checks
 
