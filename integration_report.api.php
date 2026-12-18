@@ -31,8 +31,8 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * @codeCoverageIgnore
  */
-// phpcs:disable
-class MyModuleExampleIntegrationReport extends IntegrationReportBase {
+// phpcs:ignore Squiz.Classes.ClassFileName.NoMatch
+class IntegrationReportMyModuleExample extends IntegrationReportBase {
 
   /**
    * Constructs the report.
@@ -116,7 +116,8 @@ class MyModuleExampleIntegrationReport extends IntegrationReportBase {
     $url = 'http://example.com';
 
     try {
-      $response = $this->httpClient->request('GET', $url, ['headers' => ['Accept' => 'text/plain'], 'http_errors' => FALSE]);
+      $options = ['headers' => ['Accept' => 'text/plain'], 'http_errors' => FALSE];
+      $response = $this->httpClient->request('GET', $url, $options);
     }
     catch (GuzzleException $exception) {
       return [
@@ -165,4 +166,3 @@ class MyModuleExampleIntegrationReport extends IntegrationReportBase {
   }
 
 }
-// phpcs:enable
