@@ -130,11 +130,13 @@ class BrowserCheckController extends ControllerBase {
       return $this->error('The server call payload is too large.', 400);
     }
 
-    $payload = $body === '' ? [] : json_decode($body, TRUE);
-
-    if (!is_array($payload) || ($payload !== [] && array_is_list($payload))) {
+    // Decoding to arrays loses the difference between {"0": 1} and [1], so
+    // the top-level type is checked on the decoded object first.
+    if ($body !== '' && !json_decode($body) instanceof \stdClass) {
       return $this->error('The server call payload must be a JSON object.', 400);
     }
+
+    $payload = $body === '' ? [] : (array) json_decode($body, TRUE);
 
     $call = new ServerCallRequest($name, $payload);
 

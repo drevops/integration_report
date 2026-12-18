@@ -199,6 +199,9 @@ class IntegrationReportTest extends BrowserTestBase {
     return [
       'listed call' => ['echo', '{"value":"ping","count":2}', 200, ['echo' => ['value' => 'ping', 'count' => 2]]],
       'empty body' => ['echo', '', 200, ['echo' => []]],
+      'numeric keys' => ['echo', '{"0":"zero","1":"one"}', 200, ['echo' => ['zero', 'one']]],
+      'empty list' => ['echo', '[]', 400, ['error' => 'The server call payload must be a JSON object.']],
+      'scalar' => ['echo', '42', 400, ['error' => 'The server call payload must be a JSON object.']],
       'handler throws' => ['throw', '{}', 500, ['error' => 'The server call failed. The site log has the details.']],
       'unlisted call' => ['unlisted', '{}', 404, ['error' => 'The check has no such server call.']],
       'invalid name' => ['Bad-Name', '{}', 400, ['error' => 'The server call name is invalid.']],
