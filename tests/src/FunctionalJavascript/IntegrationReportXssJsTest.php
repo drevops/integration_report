@@ -45,7 +45,7 @@ class IntegrationReportXssJsTest extends IntegrationReportJsTestBase {
       }, window.location.origin);
     JS);
 
-    $this->assertJsCondition('document.querySelector("[data-status-result=\'integration_report_example_site/home_page\']").classList.contains("status-report-complete")', 5000);
+    $this->assertJsCondition('document.querySelector("[data-status-result=\'integration_report_example_site/home_page\'] .status-report-message").textContent.includes("Safe item")', 5000);
 
     $xss_executed = $this->getSession()->evaluateScript('window.xssExecuted === true');
     $this->assertFalse($xss_executed, 'XSS payload in message did not execute.');
@@ -123,7 +123,7 @@ class IntegrationReportXssJsTest extends IntegrationReportJsTestBase {
       }, window.location.origin);
     JS);
 
-    $this->assertJsCondition('document.querySelector("[data-status-result=\'integration_report_example_site/content_type\']").classList.contains("status-report-complete")', 5000);
+    $this->assertJsCondition('document.querySelector("[data-status-result=\'integration_report_example_site/content_type\'] .status-report-response").textContent.includes("NaN")', 5000);
 
     $xss_time = $this->getSession()->evaluateScript('window.xssTime === true');
     $this->assertFalse($xss_time, 'XSS payload in time did not execute.');
@@ -155,7 +155,7 @@ class IntegrationReportXssJsTest extends IntegrationReportJsTestBase {
       }, window.location.origin);
     JS);
 
-    $this->assertJsCondition('document.querySelector("[data-status-result=\'integration_report_example_site/home_page\']").classList.contains("status-report-complete")', 5000);
+    $this->assertJsCondition('document.querySelector("[data-status-result=\'integration_report_example_site/home_page\'] .status-report-message").textContent.includes("Check 2")', 5000);
 
     $message_html = $this->getSession()->evaluateScript('document.querySelector("[data-status-result=\'integration_report_example_site/home_page\'] .status-report-message").innerHTML');
 
@@ -189,7 +189,7 @@ class IntegrationReportXssJsTest extends IntegrationReportJsTestBase {
       }, window.location.origin);
     JS);
 
-    $this->assertJsCondition('document.querySelector("[data-status-result=\'integration_report_example_site/content_type\']").classList.contains("status-report-complete")', 5000);
+    $this->assertJsCondition('document.querySelector("[data-status-result=\'integration_report_example_site/content_type\'] .status-report-message").textContent.includes("Item")', 5000);
 
     $xss_event = $this->getSession()->evaluateScript('window.xssEvent === true');
     $this->assertFalse($xss_event, 'Event handler XSS did not execute.');
