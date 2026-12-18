@@ -1,0 +1,8 @@
+services:
+  integration_report_test.recording_notifier:
+    class: Drupal\integration_report_test\RecordingTestNotifier
+    autowire: true
+    tags:
+      # Runs before the email notifier, so a failure here shows that the email
+      # still goes out.
+      - { name: integration_report.notifier, priority: 10 }

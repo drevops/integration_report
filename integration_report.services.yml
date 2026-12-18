@@ -17,3 +17,19 @@ services:
     class: Drupal\integration_report\Browser\BrowserPageRenderer
     autowire: true
   Drupal\integration_report\Browser\BrowserPageRendererInterface: '@integration_report.browser_page_renderer'
+
+  integration_report.result_store:
+    class: Drupal\integration_report\Storage\ResultStore
+    autowire: true
+  Drupal\integration_report\Storage\ResultStoreInterface: '@integration_report.result_store'
+
+  integration_report.email_notifier:
+    class: Drupal\integration_report\Notification\EmailNotifier
+    autowire: true
+    tags:
+      - { name: integration_report.notifier }
+
+  integration_report.scheduled_runner:
+    class: Drupal\integration_report\Schedule\ScheduledRunner
+    autowire: true
+  Drupal\integration_report\Schedule\ScheduledRunnerInterface: '@integration_report.scheduled_runner'

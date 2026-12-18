@@ -1,0 +1,486 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Drupal\Tests\integration_report\Kernel;
+
+use Drupal\Core\Http\ClientFactory;
+use Drupal\Core\Lock\LockBackendInterface;
+use Drupal\Core\Test\AssertMailTrait;
+use Drupal\integration_report\Report\Report;
+use Drupal\integration_report\Report\ReportedCheck;
+use Drupal\integration_report\Result\ResultStatus;
+use Drupal\integration_report\Schedule\RunInProgressException;
+use Drupal\integration_report\Schedule\ScheduledRunner;
+use Drupal\integration_report\Schedule\ScheduledRunnerInterface;
+use Drupal\integration_report\Storage\ResultStore;
+use Drupal\integration_report\Storage\ResultStoreInterface;
+use Drupal\KernelTests\KernelTestBase;
+use GuzzleHttp\Client;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
+
+/**
+ * Tests scheduled runs: the checks they run, the stored results and changes.
+ *
+ * @coversDefaultClass \Drupal\integration_report\Schedule\ScheduledRunner
+ *
+ * @group integration_report
+ */
+#[Group('integration_report')]
+#[RunTestsInSeparateProcesses]
+class ScheduledRunnerTest extends KernelTestBase {
+
+  use AssertMailTrait;
+
+  /**
+   * {@inheritdoc}
+   */
+  protected static $modules = ['system', 'integration_report', 'integration_report_test'];
+
+  /**
+   * {@inheritdoc}
+   */
+  protected function setUp(): void {
+    parent::setUp();
+
+    $this->installConfig(['system', 'integration_report']);
+    $this->config('system.site')->set('name', 'Test site')->set('mail', 'site@example.com')->save();
+    $this->config('integration_report.settings')->set('recipients', ['ops@example.com'])->save();
+  }
+
+  /**
+   * Test that the services and their autowire aliases resolve.
+   */
+  public function testServices(): void {
+    $runner = $this->container->get('integration_report.scheduled_runner');
+    $this->assertSame(ScheduledRunner::class, $runner::class);
+    $this->assertSame($runner, $this->container->get(ScheduledRunnerInterface::class));
+
+    $store = $this->container->get('integration_report.result_store');
+    $this->assertSame(ResultStore::class, $store::class);
+    $this->assertSame($store, $this->container->get(ResultStoreInterface::class));
+  }
+
+  /**
+   * Test that a run covers the accessible checks and leaves out browser steps.
+   */
+  public function testRunBuildsReport(): void {
+    $this->setPayload(['browser' => 'marker.js', 'messages' => ['First message']]);
+
+    $report = $this->runner()->run();
+
+    $this->assertSame([
+      'integration_report_test_bystander/bystander' => 'fail',
+      'integration_report_test_payload/payload' => 'pass',
+      'integration_report_test_payload/browser' => 'skipped',
+    ], $this->statuses($report));
+
+    $this->assertSame('Bystander test integration', (string) $report->integrationResults[0]->label);
+    $this->assertSame('Bystander check', (string) $report->integrationResults[0]->checkResults[0]->label);
+    $this->assertSame(['message_0', 'result'], array_map(static fn($step_result): string => $step_result->stepId, $report->integrationResults[1]->checkResults[0]->stepResults));
+    $this->assertFalse($report->integrationResults[1]->checkResults[1]->ran(), 'The browser check did not run.');
+    $this->assertSame($this->container->get('datetime.time')->getRequestTime(), $report->time);
+  }
+
+  /**
+   * Test that a run stores the result of each check that ran, with its time.
+   */
+  public function testRunStoresResults(): void {
+    $this->setPayload(['browser' => 'marker.js']);
+
+    $report = $this->runner()->run();
+
+    $stored = $this->store()->getAll();
+    $this->assertSame(['integration_report_test_bystander/bystander', 'integration_report_test_payload/payload'], array_keys($stored));
+
+    $bystander = $this->store()->get('integration_report_test_bystander', 'bystander');
+    $this->assertNotNull($bystander);
+    $this->assertSame(ResultStatus::Fail, $bystander->status);
+    $this->assertSame($report->time, $bystander->time);
+    $this->assertSame('Always fails', $bystander->failedStep);
+    $this->assertSame('The bystander check failed.', $bystander->message);
+
+    $payload = $this->store()->get('integration_report_test_payload', 'payload');
+    $this->assertNotNull($payload);
+    $this->assertSame(ResultStatus::Pass, $payload->status);
+    $this->assertSame('', $payload->failedStep);
+
+    $this->assertNull($this->store()->get('integration_report_test_payload', 'browser'), 'A browser check stores no result.');
+    $this->assertSame($report->time, $this->container->get('state')->get(ScheduledRunner::LAST_RUN_KEY));
+  }
+
+  /**
+   * Test that a step exception is stored with the generic message only.
+   */
+  public function testRunStoresGenericExceptionMessage(): void {
+    $this->setPayload(['exception' => 'Secret token abc123 rejected.']);
+
+    $this->runner()->run();
+
+    $payload = $this->store()->get('integration_report_test_payload', 'payload');
+    $this->assertNotNull($payload);
+    $this->assertSame(ResultStatus::Fail, $payload->status);
+    $this->assertSame('The step threw an exception. The site log has the details.', $payload->message);
+  }
+
+  /**
+   * Test which checks the 'include' setting lets a run cover.
+   *
+   * @param list<string> $include
+   *   The 'include' setting.
+   * @param list<string> $expected
+   *   The expected '{integration}/{check}' keys of the report.
+   */
+  #[DataProvider('dataProviderInclude')]
+  public function testInclude(array $include, array $expected): void {
+    $this->setPayload(['browser' => 'marker.js']);
+    $this->config('integration_report.settings')->set('include', $include)->save();
+
+    $this->assertSame($expected, array_keys($this->statuses($this->runner()->run())));
+  }
+
+  /**
+   * Data provider for testInclude().
+   *
+   * @return array<string, array{list<string>, list<string>}>
+   *   The 'include' setting and the expected check keys.
+   */
+  public static function dataProviderInclude(): array {
+    return [
+      'empty includes all' => [[], ['integration_report_test_bystander/bystander', 'integration_report_test_payload/payload', 'integration_report_test_payload/browser']],
+      'integration' => [['integration_report_test_payload'], ['integration_report_test_payload/payload', 'integration_report_test_payload/browser']],
+      'check' => [['integration_report_test_payload/payload'], ['integration_report_test_payload/payload']],
+      'integration and check' => [['integration_report_test_bystander', 'integration_report_test_payload/browser'], ['integration_report_test_bystander/bystander', 'integration_report_test_payload/browser']],
+      'unknown IDs' => [['missing', 'integration_report_test_payload/missing'], []],
+      'access is still required' => [['integration_report_test_catch_all'], []],
+    ];
+  }
+
+  /**
+   * Test that a run leaves out an integration or a check without access.
+   */
+  public function testAccess(): void {
+    $this->setPayload(['check_access' => FALSE]);
+    $this->assertSame(['integration_report_test_bystander/bystander'], array_keys($this->statuses($this->runner()->run())));
+
+    $this->setPayload(['access' => FALSE]);
+    $this->assertSame(['integration_report_test_bystander/bystander'], array_keys($this->statuses($this->runner()->run())));
+
+    $this->container->get('state')->set('integration_report_test.catch_all', TRUE);
+    $report = $this->runner()->run();
+    $this->assertSame(['integration_report_test_bystander/bystander' => 'fail', 'integration_report_test_catch_all/catch_all' => 'skipped'], $this->statuses($report));
+  }
+
+  /**
+   * Test that notifications go out when a check fails or recovers, only then.
+   */
+  public function testNotifiesOnChangesOnly(): void {
+    $this->config('integration_report.settings')->set('include', ['integration_report_test_payload'])->save();
+
+    // A passing first run is no change.
+    $this->runner()->run();
+    $this->assertSame([], $this->notifications());
+    $this->assertCount(0, $this->getMails());
+
+    $this->setPayload(['success' => FALSE]);
+    $this->runner()->run();
+    $this->assertSame([['integration_report_test_payload/payload:failed']], $this->notifications());
+    $this->assertCount(1, $this->getMails());
+
+    // The check keeps failing, so nothing goes out.
+    $this->runner()->run();
+    $this->runner()->run();
+    $this->assertCount(1, $this->notifications());
+    $this->assertCount(1, $this->getMails());
+
+    $this->setPayload(['success' => TRUE]);
+    $this->runner()->run();
+    $this->assertSame([['integration_report_test_payload/payload:failed'], ['integration_report_test_payload/payload:recovered']], $this->notifications());
+    $this->assertCount(2, $this->getMails());
+
+    $this->runner()->run();
+    $this->assertCount(2, $this->notifications());
+  }
+
+  /**
+   * Test that a check failing on its first run notifies, in 1 email per run.
+   */
+  public function testFirstRunFailureNotifies(): void {
+    $this->setPayload(['success' => FALSE]);
+
+    $this->runner()->run();
+
+    $this->assertSame([['integration_report_test_bystander/bystander:failed', 'integration_report_test_payload/payload:failed']], $this->notifications());
+
+    $mails = $this->getMails();
+    $this->assertCount(1, $mails);
+    $this->assertSame('ops@example.com', $mails[0]['to']);
+    $this->assertSame('integration_report_notification', $mails[0]['id']);
+    $this->assertSame('Test site: 2 integration checks started failing', $mails[0]['subject']);
+    $this->assertStringContainsString('Bystander test integration: Bystander check. Failed step: Always fails. The bystander check failed.', $this->normalize($mails[0]['body']));
+    $this->assertStringContainsString('Payload test integration: Payload check. Failed step: Result. The payload failed the check.', $this->normalize($mails[0]['body']));
+  }
+
+  /**
+   * Test that the digest lists the other checks that are still failing.
+   */
+  public function testDigest(): void {
+    $this->config('integration_report.settings')->set('digest', TRUE)->save();
+
+    $this->runner()->run();
+    $this->assertStringNotContainsString('Still failing', $this->getMails()[0]['body'], 'A check that just failed is not listed twice.');
+
+    $this->setPayload(['success' => FALSE]);
+    $this->runner()->run();
+
+    $body = $this->normalize($this->getMails()[1]['body']);
+    $this->assertMatchesRegularExpression('/Started failing:.*Payload test integration: Payload check.*Still failing:.*Bystander test integration: Bystander check/', $body);
+  }
+
+  /**
+   * Test that a failing notifier leaves the other notifiers and results intact.
+   */
+  public function testFailingNotifier(): void {
+    $this->container->get('state')->set('integration_report_test.notifier_throws', TRUE);
+
+    $this->runner()->run();
+
+    $this->assertCount(1, $this->notifications());
+    $this->assertCount(1, $this->getMails(), 'The email notifier ran after the recording notifier threw.');
+    $this->assertNotNull($this->store()->get('integration_report_test_bystander', 'bystander'));
+  }
+
+  /**
+   * Test that a run does not start while another run holds the lock.
+   */
+  public function testRunWhileLocked(): void {
+    $this->lockHeldElsewhere();
+
+    try {
+      $this->runner()->run();
+      $this->fail('The run started while the lock was held.');
+    }
+    catch (RunInProgressException $exception) {
+      $this->assertSame('Another run of the integration checks is in progress.', $exception->getMessage());
+    }
+
+    $this->assertSame([], $this->store()->getAll());
+    $this->assertNull($this->runner()->runIfDue(), 'runIfDue() returns NULL while locked.');
+  }
+
+  /**
+   * Test that the lock is released after a run, also when the run throws.
+   */
+  public function testLockReleased(): void {
+    $released = [];
+    $lock = $this->createMock(LockBackendInterface::class);
+    $lock->method('acquire')->willReturn(TRUE);
+    $lock->method('release')->willReturnCallback(static function (string $name) use (&$released): void {
+      $released[] = $name;
+    });
+    $this->container->set('lock', $lock);
+
+    $store = $this->createMock(ResultStoreInterface::class);
+    $store->method('set')->willThrowException(new \RuntimeException('The store is down.'));
+    $this->container->set('integration_report.result_store', $store);
+
+    try {
+      $this->runner()->run();
+      $this->fail('The run did not throw.');
+    }
+    catch (\RuntimeException $exception) {
+      $this->assertSame('The store is down.', $exception->getMessage());
+    }
+
+    $this->assertSame([ScheduledRunner::LOCK_NAME], $released);
+  }
+
+  /**
+   * Test that runIfDue() runs only after the interval has passed.
+   */
+  public function testRunIfDue(): void {
+    $state = $this->container->get('state');
+    $request_time = $this->container->get('datetime.time')->getRequestTime();
+
+    $this->assertNull($this->runner()->runIfDue(), 'Scheduled runs are off by default.');
+    $this->assertNull($state->get(ScheduledRunner::LAST_RUN_KEY));
+
+    $this->config('integration_report.settings')->set('interval', 3600)->save();
+    $this->assertInstanceOf(Report::class, $this->runner()->runIfDue(), 'The first run is due.');
+    $this->assertNull($this->runner()->runIfDue(), 'The next run waits for the interval.');
+
+    $state->set(ScheduledRunner::LAST_RUN_KEY, $request_time - 3599);
+    $this->assertNull($this->runner()->runIfDue());
+
+    $state->set(ScheduledRunner::LAST_RUN_KEY, $request_time - 3600);
+    $this->assertInstanceOf(Report::class, $this->runner()->runIfDue());
+  }
+
+  /**
+   * Test that cron runs the checks when they are due.
+   */
+  public function testCron(): void {
+    $this->container->get('module_handler')->invoke('integration_report', 'cron');
+    $this->assertSame([], $this->store()->getAll(), 'Cron runs nothing while scheduled runs are off.');
+
+    $this->config('integration_report.settings')->set('interval', 60)->save();
+    $this->container->get('module_handler')->invoke('integration_report', 'cron');
+
+    $this->assertCount(2, $this->store()->getAll());
+    $this->assertCount(1, $this->getMails());
+  }
+
+  /**
+   * Test that the step time limit reaches the HTTP client of the steps.
+   *
+   * @param mixed $setting
+   *   The 'step_timeout' setting.
+   * @param int $expected
+   *   The expected timeout of the client.
+   */
+  #[DataProvider('dataProviderStepTimeout')]
+  public function testStepTimeout(mixed $setting, int $expected): void {
+    $this->config('integration_report.settings')->set('step_timeout', $setting)->save();
+
+    $factory = $this->createMock(ClientFactory::class);
+    $factory->expects($this->once())->method('fromOptions')->with(['timeout' => $expected, 'connect_timeout' => $expected])->willReturn(new Client());
+    $this->container->set('http_client_factory', $factory);
+
+    $this->runner()->run();
+  }
+
+  /**
+   * Data provider for testStepTimeout().
+   *
+   * @return array<string, array{mixed, int}>
+   *   The 'step_timeout' setting and the expected client timeout.
+   */
+  public static function dataProviderStepTimeout(): array {
+    return [
+      'setting' => [3, 3],
+      'missing' => [NULL, ScheduledRunner::DEFAULT_STEP_TIMEOUT],
+    ];
+  }
+
+  /**
+   * Test that uninstalling the module removes the stored results and state.
+   */
+  public function testUninstall(): void {
+    $this->runner()->run();
+    $this->assertNotSame([], $this->container->get('keyvalue')->get(ResultStore::COLLECTION)->getAll());
+
+    $this->container->get('module_installer')->uninstall(['integration_report']);
+
+    $this->assertSame([], \Drupal::keyValue(ResultStore::COLLECTION)->getAll());
+    $this->assertNull(\Drupal::state()->get(ScheduledRunner::LAST_RUN_KEY));
+  }
+
+  /**
+   * Test that the post-update function installs the settings once.
+   */
+  public function testPostUpdateInstallsSettings(): void {
+    $this->container->get('module_handler')->loadInclude('integration_report', 'php', 'integration_report.post_update');
+
+    $this->config('integration_report.settings')->delete();
+    integration_report_post_update_install_settings();
+    $this->assertSame(['interval' => 0, 'include' => [], 'step_timeout' => 10, 'recipients' => [], 'digest' => FALSE], $this->settingsData());
+
+    $this->config('integration_report.settings')->set('interval', 60)->save();
+    integration_report_post_update_install_settings();
+    $this->assertSame(60, $this->settingsData()['interval'], 'Existing settings stay.');
+  }
+
+  /**
+   * Returns the scheduled runner.
+   */
+  protected function runner(): ScheduledRunnerInterface {
+    return $this->container->get(ScheduledRunnerInterface::class);
+  }
+
+  /**
+   * Returns the result store.
+   */
+  protected function store(): ResultStoreInterface {
+    return $this->container->get(ResultStoreInterface::class);
+  }
+
+  /**
+   * Sets the payload of the payload test integration.
+   *
+   * @param array<string, mixed> $payload
+   *   The payload.
+   */
+  protected function setPayload(array $payload): void {
+    $this->container->get('state')->set('integration_report_test.payload', $payload);
+  }
+
+  /**
+   * Returns the notifications that the recording notifier received.
+   *
+   * @return list<list<string>>
+   *   The changes of each notification.
+   */
+  protected function notifications(): array {
+    return $this->container->get('state')->get('integration_report_test.notifications', []);
+  }
+
+  /**
+   * Returns the status of each check of a report.
+   *
+   * @param \Drupal\integration_report\Report\Report $report
+   *   The report.
+   *
+   * @return array<string, string>
+   *   The status values, keyed by '{integration}/{check}'.
+   */
+  protected function statuses(Report $report): array {
+    $statuses = [];
+
+    foreach ($report->checks() as $reported) {
+      $statuses[$this->key($reported)] = $reported->check->status()->value;
+    }
+
+    return $statuses;
+  }
+
+  /**
+   * Returns the '{integration}/{check}' key of a reported check.
+   */
+  protected function key(ReportedCheck $reported): string {
+    return $reported->integration->integrationId . '/' . $reported->check->checkId;
+  }
+
+  /**
+   * Replaces the lock backend with one whose lock another run holds.
+   */
+  protected function lockHeldElsewhere(): void {
+    $lock = $this->createMock(LockBackendInterface::class);
+    $lock->method('acquire')->willReturn(FALSE);
+    $lock->expects($this->never())->method('release');
+    $this->config('integration_report.settings')->set('interval', 60)->save();
+    $this->container->set('lock', $lock);
+  }
+
+  /**
+   * Returns the stored settings without the core keys.
+   *
+   * @return array<string, mixed>
+   *   The settings.
+   */
+  protected function settingsData(): array {
+    $data = $this->container->get('config.factory')->get('integration_report.settings')->getRawData();
+    unset($data['_core']);
+
+    return $data;
+  }
+
+  /**
+   * Joins the lines of a mail body with single spaces.
+   */
+  protected function normalize(string $body): string {
+    return trim((string) preg_replace('/\s+/', ' ', $body));
+  }
+
+}

@@ -1,0 +1,19 @@
+<?php
+
+/**
+ * @file
+ * Install, update and uninstall functions for Integration Report.
+ */
+
+declare(strict_types=1);
+
+use Drupal\integration_report\Schedule\ScheduledRunner;
+use Drupal\integration_report\Storage\ResultStore;
+
+/**
+ * Implements hook_uninstall().
+ */
+function integration_report_uninstall(): void {
+  \Drupal::keyValue(ResultStore::COLLECTION)->deleteAll();
+  \Drupal::state()->delete(ScheduledRunner::LAST_RUN_KEY);
+}

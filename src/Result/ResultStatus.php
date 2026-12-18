@@ -8,7 +8,8 @@ namespace Drupal\integration_report\Result;
  * Status of a step, a check or an integration.
  *
  * A step is Pass, Fail or Skipped. A check or an integration is Pass, Slow or
- * Fail. The cases are declared from best to worst.
+ * Fail, or Skipped when it did not run. The cases are declared from best to
+ * worst.
  */
 enum ResultStatus: string {
 
