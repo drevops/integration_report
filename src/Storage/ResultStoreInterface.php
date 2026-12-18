@@ -19,6 +19,8 @@ interface ResultStoreInterface {
    *
    * @return \Drupal\integration_report\Storage\StoredResult|null
    *   The result, or NULL when no scheduled run has stored one.
+   *
+   * @phpstan-impure
    */
   public function get(string $integration_id, string $check_id): ?StoredResult;
 
@@ -28,6 +30,8 @@ interface ResultStoreInterface {
    * @return array<string, \Drupal\integration_report\Storage\StoredResult>
    *   The results, keyed by the integration plugin ID and the check ID joined
    *   by '/'.
+   *
+   * @phpstan-impure
    */
   public function getAll(): array;
 

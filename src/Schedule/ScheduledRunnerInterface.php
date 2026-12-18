@@ -24,6 +24,8 @@ interface ScheduledRunnerInterface {
    *
    * @throws \Drupal\integration_report\Schedule\RunInProgressException
    *   When another run holds the lock.
+   *
+   * @phpstan-impure
    */
   public function run(): Report;
 
@@ -33,6 +35,8 @@ interface ScheduledRunnerInterface {
    * @return \Drupal\integration_report\Report\Report|null
    *   The report of the run, or NULL when scheduled runs are off, the
    *   interval has not passed or another run holds the lock.
+   *
+   * @phpstan-impure
    */
   public function runIfDue(): ?Report;
 

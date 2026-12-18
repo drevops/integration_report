@@ -8,6 +8,7 @@ use Consolidation\OutputFormatters\StructuredData\RowsOfFields;
 use Drupal\integration_report\Report\Report;
 use Drupal\integration_report\Report\ReportedCheck;
 use Drupal\integration_report\Result\ResultStatus;
+use Drupal\integration_report\Result\StepResult;
 use Drupal\integration_report\Schedule\ScheduledRunnerInterface;
 use Drush\Attributes as CLI;
 use Drush\Commands\AutowireTrait;
@@ -43,7 +44,13 @@ final class IntegrationReportCommands extends DrushCommands {
    */
   #[CLI\Command(name: 'integration-report:run', aliases: ['ir:run'])]
   #[CLI\Help(description: 'Runs the server steps of the included checks as a scheduled run does: it stores the results and notifies on changes. Browser checks do not run.')]
-  #[CLI\FieldLabels(labels: ['integration' => 'Integration', 'check' => 'Check', 'status' => 'Status', 'time' => 'Time (ms)', 'message' => 'Message'])]
+  #[CLI\FieldLabels(labels: [
+    'integration' => 'Integration',
+    'check' => 'Check',
+    'status' => 'Status',
+    'time' => 'Time (ms)',
+    'message' => 'Message',
+  ])]
   #[CLI\Usage(name: 'drush integration-report:run', description: 'Run the checks and print a table of the results.')]
   #[CLI\Usage(name: 'drush ir:run --format=json', description: 'Run the checks and print the results as JSON.')]
   public function run(array $options = ['format' => 'table']): RowsOfFields {
@@ -85,7 +92,7 @@ final class IntegrationReportCommands extends DrushCommands {
 
     $message = match (TRUE) {
       !$check->ran() => 'Browser checks run only on the report page.',
-      $failed_step !== NULL => trim($failed_step->stepLabel . ': ' . $failed_step->plainMessage(), ' :'),
+      $failed_step instanceof StepResult =>trim($failed_step->stepLabel . ': ' . $failed_step->plainMessage(), ' :'),
       default => '',
     };
 

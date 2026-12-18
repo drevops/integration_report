@@ -10,6 +10,7 @@ use Drupal\Core\Test\AssertMailTrait;
 use Drupal\integration_report\Report\Report;
 use Drupal\integration_report\Report\ReportedCheck;
 use Drupal\integration_report\Result\ResultStatus;
+use Drupal\integration_report\Result\StepResult;
 use Drupal\integration_report\Schedule\RunInProgressException;
 use Drupal\integration_report\Schedule\ScheduledRunner;
 use Drupal\integration_report\Schedule\ScheduledRunnerInterface;
@@ -79,7 +80,7 @@ class ScheduledRunnerTest extends KernelTestBase {
 
     $this->assertSame('Bystander test integration', (string) $report->integrationResults[0]->label);
     $this->assertSame('Bystander check', (string) $report->integrationResults[0]->checkResults[0]->label);
-    $this->assertSame(['message_0', 'result'], array_map(static fn($step_result): string => $step_result->stepId, $report->integrationResults[1]->checkResults[0]->stepResults));
+    $this->assertSame(['message_0', 'result'], array_map(static fn(StepResult $step_result): string => $step_result->stepId, $report->integrationResults[1]->checkResults[0]->stepResults));
     $this->assertFalse($report->integrationResults[1]->checkResults[1]->ran(), 'The browser check did not run.');
     $this->assertSame($this->container->get('datetime.time')->getRequestTime(), $report->time);
   }
@@ -468,6 +469,8 @@ class ScheduledRunnerTest extends KernelTestBase {
    *
    * @return array<string, mixed>
    *   The settings.
+   *
+   * @phpstan-impure
    */
   protected function settingsData(): array {
     $data = $this->container->get('config.factory')->get('integration_report.settings')->getRawData();

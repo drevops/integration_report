@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\integration_report\Notification;
 
+use Drupal\Component\Render\FormattableMarkup;
 use Drupal\Component\Render\MarkupInterface;
 use Drupal\Component\Render\PlainTextOutput;
 use Drupal\Core\Config\ConfigFactoryInterface;
@@ -163,9 +164,10 @@ class EmailNotifier implements NotifierInterface {
    *   The lines, each already escaped.
    */
   protected function buildSection(MarkupInterface $heading, array $lines): MarkupInterface {
-    $items = array_map(static fn(MarkupInterface $line): string => '<li>' . $line . '</li>', $lines);
+    // The items hold escaped lines, so they pass to the template as markup.
+    $items = Markup::create(implode('', array_map(static fn(MarkupInterface $line): string => '<li>' . $line . '</li>', $lines)));
 
-    return Markup::create('<p>' . $heading . '</p><ul>' . implode('', $items) . '</ul>');
+    return new FormattableMarkup('<p>@heading</p><ul>@items</ul>', ['@heading' => $heading, '@items' => $items]);
   }
 
   /**

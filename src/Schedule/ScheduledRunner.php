@@ -11,7 +11,6 @@ use Drupal\Core\Http\ClientFactory;
 use Drupal\Core\Lock\LockBackendInterface;
 use Drupal\Core\State\StateInterface;
 use Drupal\Core\Utility\Error;
-use Drupal\integration_report\Definition\CheckDefinition;
 use Drupal\integration_report\IntegrationInterface;
 use Drupal\integration_report\IntegrationPluginManagerInterface;
 use Drupal\integration_report\Notification\CheckChange;
