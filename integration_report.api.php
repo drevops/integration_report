@@ -13,6 +13,9 @@ use Drupal\integration_report\Attribute\Integration;
 use Drupal\integration_report\Browser\BrowserPage;
 use Drupal\integration_report\Builder\IntegrationBuilder;
 use Drupal\integration_report\IntegrationBase;
+use Drupal\integration_report\Notification\Notification;
+use Drupal\integration_report\Notification\NotifierInterface;
+use Drupal\integration_report\Notification\StatusChange;
 use Drupal\integration_report\Result\StepResult;
 use Drupal\integration_report\ServerCall\ServerCallRequest;
 use Drupal\integration_report\ServerCall\ServerCallResponse;
@@ -20,6 +23,7 @@ use Drupal\integration_report\Step\CallbackStep;
 use Drupal\integration_report\Step\HttpStatusStep;
 use Drupal\integration_report\Step\ResponseContainsStep;
 use Drupal\integration_report\Step\StepContext;
+use GuzzleHttp\ClientInterface;
 
 /**
  * @addtogroup hooks
@@ -167,6 +171,59 @@ class IntegrationReportExamplePaymentsIntegration extends IntegrationBase {
     return [
       '#markup' => '<div class="extra-status-markup">Optional footer markup</div>',
     ];
+  }
+
+}
+
+/**
+ * Notifier example: sends the checks that changed to another channel.
+ *
+ * A scheduled run calls every service tagged 'integration_report.notifier'
+ * after a run in which a check started failing or recovered. Register the
+ * class in the services.yml file of a module:
+ *
+ * @code
+ * services:
+ *   example_module.chat_notifier:
+ *     class: Drupal\example_module\ChatNotifier
+ *     autowire: true
+ *     tags:
+ *       - { name: integration_report.notifier }
+ * @endcode
+ *
+ * An exception from notify() goes to the site log, and the other notifiers
+ * still run.
+ *
+ * @codeCoverageIgnore
+ */
+// phpcs:ignore Squiz.Classes.ClassFileName.NoMatch
+class IntegrationReportExampleChatNotifier implements NotifierInterface {
+
+  /**
+   * Constructs the notifier.
+   *
+   * @param \GuzzleHttp\ClientInterface $httpClient
+   *   The HTTP client that posts to the chat channel.
+   */
+  public function __construct(
+    protected ClientInterface $httpClient,
+  ) {}
+
+  /**
+   * Posts 1 line per change to a chat channel.
+   */
+  public function notify(Notification $notification): void {
+    foreach ($notification->changes as $change) {
+      $state = $change->change === StatusChange::Failed ? 'started failing' : 'recovered';
+      $text = sprintf('%s: %s %s', $change->integration->label, $change->check->label, $state);
+      $failed_step = $change->failedStep();
+
+      if ($failed_step instanceof StepResult) {
+        $text .= ': ' . $failed_step->plainMessage();
+      }
+
+      $this->httpClient->request('POST', 'https://chat.example.com/hooks/integrations', ['json' => ['text' => $text]]);
+    }
   }
 
 }

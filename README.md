@@ -37,6 +37,7 @@
 - **Ready-made steps** - Shipped step classes check an HTTP status or the text of a response, and a custom step is 1 PHP method.
 - **Isolated checks** - Each check runs in its own `<iframe>`, which suits checks that redirect, such as single sign-on (SSO).
 - **Browser checks** - A browser check runs a script in a sandboxed `<iframe>`, such as a vendor's JavaScript. The script can ask the site to run named server calls.
+- **Scheduled runs and alerts** - Cron runs the server steps of your checks and emails you when a check starts failing or recovers.
 - **Per-environment checks** - An integration or a single check can stay off the page, such as in production.
 - **Alter hook** - Another module can hide or reorder integrations with `hook_integration_report_info_alter()`.
 
@@ -55,7 +56,7 @@ drush pm:install integration_report
 2. Add an integration for each service you want to check, as [Add an integration](#add-an-integration) describes.
 3. Open **Reports > Integration report** at `/admin/reports/integrations`.
 
-Integration Report has no settings page.
+Integration Report has no settings page. To run the checks on a schedule, follow [Scheduled runs and notifications](#scheduled-runs-and-notifications).
 
 ## Usage
 
@@ -266,6 +267,61 @@ Each check row starts amber with **Loading...** in its **Result** column. The st
 
 After a step fails, the remaining steps of the check don't run, and the row lists them as **Skipped**. Click a row to show or hide its step results.
 
+### Scheduled runs and notifications
+
+The report page runs the checks only while someone has it open. A scheduled run checks them on cron, so you hear about an outage without opening the page. Each scheduled run does the following:
+
+- Runs the server steps of every included check whose integration and check have access. Browser checks need a browser, so the run lists them as **Not run**.
+- Holds a lock, so 2 runs can't overlap.
+- Stores the last result of each check with its time.
+- Compares each new result with the stored one, and sends a notification when a check starts failing or recovers. A slow check counts as passing.
+
+A check that stays failing sends nothing more, so a long outage sends 2 emails: 1 when it starts and 1 when it ends. A check that fails on its first run counts as starting to fail.
+
+Each request that a step sends through `$context->http()` stops at the step time limit, so a slow service can't stall cron. The limit applies to HTTP requests only. A step's own PHP code and an HTTP client that the integration injects run without it.
+
+The `integration_report.settings` config holds the following settings:
+
+| Setting | Default | Description |
+|---|---|---|
+| `interval` | `0` | Seconds between scheduled runs. `0` turns scheduled runs off. Cron must run at least this often. |
+| `include` | `[]` | The integrations and checks to run. Each entry is an integration plugin ID, or a plugin ID and a check ID joined by `/`: `my_module_api` or `my_module_api/health`. An empty list runs every check. |
+| `step_timeout` | `10` | Seconds that a request of a step can take in a scheduled run. |
+| `recipients` | `[]` | Email addresses that get the notifications. Each address gets its own email. |
+| `digest` | `false` | If `true`, each notification also lists every other check that is still failing. If `false`, it lists only the checks that changed. |
+
+To run every check each hour and email 2 people:
+
+1. Set the interval in seconds:
+
+   ```bash
+   drush config:set integration_report.settings interval 3600
+   ```
+
+2. Set the recipients:
+
+   ```bash
+   drush config:set integration_report.settings recipients --input-format=yaml "['ops@example.com', 'dev@example.com']"
+   ```
+
+3. Run the checks once:
+
+   ```bash
+   drush integration-report:run
+   ```
+
+   Confirm that the table lists each check with its status.
+
+The `integration-report:run` command, with the alias `ir:run`, runs the checks on demand, such as from an external scheduler. It skips the interval and otherwise does what a scheduled run does. It prints 1 row per check, and fails while another run holds the lock. For output that a script reads, add a format:
+
+```bash
+drush ir:run --format=json
+```
+
+To read the last result of a check in your own code, call `get('my_module_api', 'health')` on the `Drupal\integration_report\Storage\ResultStoreInterface` service. `getAll()` returns the last result of every check.
+
+To send notifications to another channel, such as a chat service, implement `NotifierInterface` and tag the service `integration_report.notifier`. [integration_report.api.php](integration_report.api.php) has an example.
+
 ### Group your checks
 
 - **1 integration per outside system** you depend on, such as Stripe, Salesforce or your single sign-on provider.
@@ -364,6 +420,7 @@ A step's message can hold text from the service it checks, such as an error from
 - **Exceptions from steps**: logged with their full text. The page shows a generic failure message, because exception text can hold credentials or response data.
 - **Render array from `build()`**: rendered by Drupal, which filters a plain-string `#markup` with `Xss::filterAdmin()`. The filter removes `script`, `style` and `iframe` elements, `on*` and `style` attributes and `javascript:` URLs. The filter keeps tags such as `img` and `a`, so put text from the service you check in `#plain_text`, or escape it with `Html::escape()`. Drupal outputs a `Markup` object as it is, so wrap only your own markup in `Markup::create()`. To run a script, use a browser check.
 - **Browser check scripts**: run in a sandboxed frame, and their step messages show as plain text. [Browser checks](#browser-checks) covers what a script can reach.
+- **Notification emails and stored results**: hold step messages as plain text, with the tags removed from markup. A notification shows each recipient which checks fail and why, so list only people who may see the report page.
 
 ### Browser checks
 
