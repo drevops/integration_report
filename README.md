@@ -184,7 +184,7 @@ A check has server steps or a browser script, never both. Check and step IDs and
 
 ### Write a browser check
 
-A browser check tests something that only works in a browser, such as a vendor's JavaScript SDK or a checkout widget. Its script runs in a sandboxed `<iframe>` on the report page, without the session of the person viewing the report.
+A browser check tests something that only works in a browser, such as a vendor's JavaScript SDK or a checkout widget. Its script runs in a sandboxed `<iframe>` on the report page, where it can't read the page or your site's responses as the person viewing the report.
 
 To add a browser check, call `browser()` with the URL of your script instead of adding steps:
 
@@ -352,9 +352,9 @@ A step's message can hold text from the service it checks, such as an error from
 
 A browser check's script runs in an `<iframe>` with `sandbox="allow-scripts"`, so the browser gives the script an opaque origin. The frame's page also sends a `Content-Security-Policy` with the same sandbox, so the page stays sandboxed when someone opens its URL directly.
 
-The script can't read the report page, your site's cookies or its storage. It can't submit forms, open windows or navigate the report page. Requests it sends to your site carry no session, and it can't read their responses. The script can load scripts, styles and images from any host and call any host, so a vendor's SDK works as it does on a normal page.
+The script can't read the report page, your site's cookies or its storage. It can't submit forms, open windows or navigate the report page. Drupal sets the session cookie with `SameSite=Lax` by default, so the browser leaves the cookie off the script's requests to your site. A site that sets `SameSite=None` lets the cookie go with a credentialed request, but CORS still keeps the script from reading your site's responses. The script can load scripts, styles and images from any host and call any host, so a vendor's SDK works as it does on a normal page.
 
-The frame's page renders for an anonymous visitor: the site checks that the person viewing the report may see the check, then renders the page and its `drupalSettings` as the anonymous user.
+The frame's page renders for an anonymous visitor. The site first checks that the person viewing the report may see the check. It then renders the page and its `drupalSettings` as the anonymous user.
 
 The report page accepts a message only from the frame of its own check, and takes the check from that frame, never from the message. It forwards a server call only when the check lists its name, or when the integration implements `ServerCallHandlerInterface`. It sends the call with the viewer's session and a CSRF token. The site runs the handler only after it checks the permission, and the access of the integration and the check.
 
