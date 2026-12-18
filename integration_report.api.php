@@ -72,7 +72,6 @@ function hook_integration_report_info_alter(array &$definitions): void {
  *
  * @codeCoverageIgnore
  */
-// phpcs:disable
 #[Integration(
   id: 'example_module_payments',
   label: new TranslatableMarkup('Payments provider'),
@@ -80,7 +79,8 @@ function hook_integration_report_info_alter(array &$definitions): void {
   weight: 0,
   https: TRUE,
 )]
-class ExampleModulePaymentsIntegration extends IntegrationBase {
+// phpcs:ignore Squiz.Classes.ClassFileName.NoMatch
+class IntegrationReportExamplePaymentsIntegration extends IntegrationBase {
 
   /**
    * Whether the integration is available in this environment.
@@ -170,4 +170,3 @@ class ExampleModulePaymentsIntegration extends IntegrationBase {
   }
 
 }
-// phpcs:enable
