@@ -41,7 +41,8 @@ final readonly class BrowserDefinition {
    *   The names.
    */
   public function serverCallNames(): array {
-    return array_keys($this->serverCalls);
+    // PHP turns a numeric name such as '123' into an integer key.
+    return array_map(strval(...), array_keys($this->serverCalls));
   }
 
   /**

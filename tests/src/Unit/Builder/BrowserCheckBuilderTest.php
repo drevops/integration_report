@@ -195,6 +195,21 @@ class BrowserCheckBuilderTest extends UnitTestCase {
   }
 
   /**
+   * Test that a numeric server call name stays a string that can be handled.
+   */
+  public function testNumericServerCallName(): void {
+    $check = (new CheckBuilder('checkout', 'Checkout'))
+      ->browser('/check.js')
+      ->serverCall('123', static fn(): ServerCallResponse => ServerCallResponse::create(['ok' => TRUE]))
+      ->serverCall('verify', static fn(): ServerCallResponse => ServerCallResponse::create())
+      ->build();
+
+    $this->assertNotNull($check->browser);
+    $this->assertSame(['123', 'verify'], $check->browser->serverCallNames());
+    $this->assertSame(['ok' => TRUE], $check->browser->handle(new ServerCallRequest('123'))?->jsonSerialize());
+  }
+
+  /**
    * Test that a BrowserDefinition constructed directly behaves the same.
    */
   public function testBrowserDefinition(): void {
