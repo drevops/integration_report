@@ -484,6 +484,33 @@ describe('Drupal.IntegrationReport', function () {
       );
     });
 
+    test('fails the check when a dropped step fails', function () {
+      const frame = setupPage();
+
+      send(frame, step('script', 'pass'));
+      send(frame, step('script', 'fail', { message: 'Uncaught error.' }));
+      send(frame, { kind: 'done' });
+
+      expect(row().classList.contains('error')).toBe(true);
+      expect(row().textContent).toContain(
+        'A step failed after the step limit or with an ID that was already used.',
+      );
+    });
+
+    test('fails the check when a step past the limit fails', function () {
+      const frame = setupPage();
+
+      for (let i = 0; i < Drupal.IntegrationReport.BROWSER_MAX_STEPS; i++) {
+        send(frame, step(`s${i}`, 'pass', { time: 0 }));
+      }
+      send(frame, step('late', 'fail'));
+      send(frame, step('later', 'pass'));
+      send(frame, { kind: 'done' });
+
+      expect(row().classList.contains('error')).toBe(true);
+      expect(row().querySelectorAll('li.integration-report-step-fail')).toHaveLength(1);
+    });
+
     test.each([
       ['the page origin', { origin: window.location.origin }],
       ['another origin', { origin: 'https://attacker.example' }],

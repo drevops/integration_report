@@ -276,6 +276,7 @@
           steps: [],
           ids: new Set(),
           serverCalls: 0,
+          droppedFailure: false,
           finished: false,
           timer: null,
         });
@@ -347,8 +348,14 @@
      */
     browserStep(state, data) {
       const id = String(data.id);
+      const status = ['pass', 'fail', 'skipped'].includes(data.status)
+        ? data.status
+        : 'fail';
 
       if (state.ids.has(id) || state.steps.length >= this.BROWSER_MAX_STEPS) {
+        // A dropped step keeps no details, but its failure still fails the
+        // check.
+        state.droppedFailure = state.droppedFailure || status === 'fail';
         return;
       }
 
@@ -357,9 +364,7 @@
       state.ids.add(id);
       state.steps.push({
         label: String(data.label).slice(0, 200),
-        status: ['pass', 'fail', 'skipped'].includes(data.status)
-          ? data.status
-          : 'fail',
+        status,
         message:
           data.message === undefined ? '' : String(data.message).slice(0, 1000),
         time: Number.isFinite(time) && time >= 0 ? Math.round(time) : 0,
@@ -387,6 +392,16 @@
           label: 'Script',
           status: 'fail',
           message: 'The script reported no steps.',
+          time: 0,
+        });
+      }
+
+      if (state.droppedFailure) {
+        state.steps.push({
+          label: 'Script',
+          status: 'fail',
+          message:
+            'A step failed after the step limit or with an ID that was already used.',
           time: 0,
         });
       }
