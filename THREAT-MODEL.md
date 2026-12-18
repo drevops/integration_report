@@ -3,7 +3,7 @@
 
 ## System
 - Integration Report (`drupal/integration_report`) is a Drupal module for Drupal 11.5 or newer and Drupal 12, on PHP 8.3 or newer. Site owners install it with Composer and grant the restricted `access integration report` permission to the roles that use its page.
-- Developers of a site write integration plugins: classes in the `Plugin\Integration` namespace of a module that extend `IntegrationBase` and carry the `#[Integration]` attribute. Each integration defines checks made of steps in `define()`. The module lists them on `/admin/reports/integrations` and runs each check in an iframe that posts the step results back to the page. The module makes no 3rd-party call itself and has no configuration, forms or database tables.
+- Developers of a site write integration plugins: classes in the `Plugin\Integration` namespace of a module that extend `IntegrationBase` and carry the `#[Integration]` attribute. Each integration defines checks made of steps in `define()`. The module lists them on `/admin/reports/integrations` and runs each check in an iframe that posts the step results back to the page. The module makes no 3rd-party call itself and has no forms or database tables. Its only configuration is `integration_report.settings`, which turns on scheduled runs of the server checks on cron and sets the recipients of their notification emails.
 - The extension ships `src/`, `js/`, `css/`, the `*.yml` files, `integration_report.api.php` and the example module in `modules/integration_report_example`. `.gitattributes` keeps `tests/`, `scripts/`, `.github/` and the tooling configuration out of archives. `build/`, `vendor/` and `.logs/` are generated and git-ignored.
 - Sites run on the public internet with the report page behind Drupal login, 1 site per installation (assumed). Drupal core supplies session authentication and sends `X-Frame-Options: SAMEORIGIN` on the report page (assumed: core behavior, not in this repository). The example module is for demonstration and is not enabled on production sites (assumed).
 - Maintainers lint and test on GitHub Actions with the `drevops/eddy-tooling` package, and `deploy.yml` pushes branches and version tags to `DEPLOY_REMOTE`, the Drupal.org project repository (assumed: `RELEASING.md` gives it as the example; the value is a secret).
@@ -25,6 +25,7 @@
 - A2 Report results and the list of integrations: names, endpoints, messages and response times disclose a site's 3rd-party dependencies and their health.
 - A3 Outbound calls of steps: each check run makes requests with the site's credentials and quota for that service (assumed: integration classes hold API credentials).
 - A4 Deploy credentials: `DEPLOY_SSH_KEY` pushes to the Drupal.org project repository, from which every site that installs the module gets its code.
+- A6 Stored results and notifications: the key-value collection `integration_report.last_results` holds the last status, failed step label and plain-text message of each check that a scheduled run ran, and the notification emails carry the same text to the recipients in `integration_report.settings`.
 - A5 Repository and CI integrity: the `GITHUB_TOKEN` of each job (`contents: write` in `draft-release-notes.yml`), `CODECOV_TOKEN`, the Actions caches and the version tags.
 
 ## Wanted
@@ -111,6 +112,19 @@
   - I23 A branch deploys only while the tested commit is still the branch tip, and runs of 1 branch deploy 1 at a time. Enforced: `.github/workflows/deploy.yml` `Deploy to Remote`, `jobs.deploy.concurrency`.
   - I24 The deploy job has `contents: read`, its checkout keeps no credentials, and the push checks pinned host keys with `StrictHostKeyChecking=yes`. Enforced: `.github/workflows/deploy.yml` `jobs.deploy.permissions`, `persist-credentials: false`; `vendor/drevops/eddy-tooling/src/eddy-deploy` (the installed package, not committed).
 - sinks: `git push --force` to `DEPLOY_REMOTE` with `DEPLOY_SSH_KEY`.
+
+### S6 Scheduled runs and notifications
+- paths: `src/Schedule/**`, `src/Notification/**`, `src/Storage/**`, `src/Report/**`, `src/Hook/**`, `src/Drush/**`, `config/**`, `integration_report.install`, `integration_report.post_update.php`
+- reached by: P1 through the step results, P8 through `integration_report.settings`, any visitor whose request runs cron when the site uses `automated_cron`, and shell users through Drush.
+- input: the step results of the included server checks; `interval`, `include`, `step_timeout`, `recipients` and `digest` from `integration_report.settings`, which only P8 controls; the host of the request that runs cron, which sets the absolute report URL in the email.
+- invariants:
+  - I31 `hook_cron` runs `ScheduledRunner::runIfDue()`, which does nothing while `interval` is 0, the default. A run skips an integration whose `access()` is FALSE and a check whose access is FALSE, evaluated without a report viewer, and never runs a browser check. Enforced: `src/Hook/IntegrationReportHooks.php` `cron()`, `src/Schedule/ScheduledRunner.php` `runIfDue()`, `buildReport()`.
+  - I32 A run holds the `integration_report_scheduled_run` lock, extends it before each check and releases it in a `finally`. The HTTP client that steps get through `StepContext::http()` has `timeout` and `connect_timeout` set to `step_timeout`; a step's own code and an injected client run without that limit. Enforced: `src/Schedule/ScheduledRunner.php` `run()`, `buildReport()`, `createHttpClient()`.
+  - I33 Stored results and notification emails hold step messages as plain text: `StepResult::plainMessage()` strips tags from markup. The email inserts labels and messages through `@` placeholders, and the subject holds only the site name and counts. Enforced: `src/Result/StepResult.php` `plainMessage()`, `src/Storage/StoredResult.php` `fromCheckResult()`, `src/Notification/EmailNotifier.php` `buildSubject()`, `buildCheckLine()`.
+  - I34 An exception from a notifier goes to the log, and the other notifiers still run. Enforced: `src/Schedule/ScheduledRunner.php` `notify()`.
+  - I35 `integration-report:run` replaces control characters in the labels and messages it prints. Enforced: `src/Drush/Commands/IntegrationReportCommands.php` `toTerminalText()`.
+  - I36 The report URL in the email is absolute and takes its host from the request that runs cron, so a site without `trusted_host_patterns` that runs `automated_cron` lets the request's `Host` header set it, as `README.md` says. Enforced: `src/Notification/EmailNotifier.php` `buildBody()` (assumed: core's `router.request_context` follows the current request).
+- sinks: the outbound calls of steps; the key-value collection `integration_report.last_results` and the state key `integration_report.last_run`; the notifiers tagged `integration_report.notifier`, including `EmailNotifier`, which mails to the recipients; the Drush terminal output.
 
 ## Global invariants
 - G1 Every route of the module requires `access integration report`, which is `restrict access: TRUE`. Enforced: `integration_report.routing.yml` `requirements._permission`, `integration_report.permissions.yml`.
