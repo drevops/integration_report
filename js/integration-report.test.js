@@ -704,6 +704,32 @@ describe('Drupal.IntegrationReport', function () {
       spy.mockRestore();
     });
 
+    test('forwards at most the server call limit', function () {
+      const frame = setupPage();
+      const spy = jest
+        .spyOn(Drupal.IntegrationReport, 'serverCall')
+        .mockResolvedValue(undefined);
+      const limit = Drupal.IntegrationReport.BROWSER_MAX_SERVER_CALLS;
+
+      for (let i = 1; i <= limit + 2; i++) {
+        send(frame, { kind: 'serverCall', requestId: i, name: 'verify' });
+      }
+
+      expect(spy).toHaveBeenCalledTimes(limit);
+      expect(frame.contentWindow.postMessage).toHaveBeenCalledTimes(2);
+      expect(frame.contentWindow.postMessage).toHaveBeenLastCalledWith(
+        {
+          type: 'IntegrationReportBrowser',
+          kind: 'serverCallResult',
+          requestId: limit + 2,
+          ok: false,
+          error: 'The check made too many server calls.',
+        },
+        '*',
+      );
+      spy.mockRestore();
+    });
+
     test('starts a timer for each browser frame once', function () {
       setupPage();
       const spy = jest

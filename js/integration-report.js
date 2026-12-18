@@ -214,6 +214,9 @@
     // The most steps that the page accepts from 1 browser check.
     BROWSER_MAX_STEPS: 100,
 
+    // The most server calls that the page forwards for 1 browser check.
+    BROWSER_MAX_SERVER_CALLS: 20,
+
     // The state of each browser check, keyed by check key.
     browserStates: new Map(),
 
@@ -272,6 +275,7 @@
         this.browserStates.set(key, {
           steps: [],
           ids: new Set(),
+          serverCalls: 0,
           finished: false,
           timer: null,
         });
@@ -313,6 +317,22 @@
       if (e.data.kind === 'step') {
         this.browserStep(state, e.data);
       } else if (e.data.kind === 'serverCall') {
+        state.serverCalls += 1;
+
+        if (state.serverCalls > this.BROWSER_MAX_SERVER_CALLS) {
+          frame.contentWindow.postMessage(
+            {
+              type: this.BROWSER_MESSAGE_TYPE,
+              kind: 'serverCallResult',
+              requestId: e.data.requestId,
+              ok: false,
+              error: 'The check made too many server calls.',
+            },
+            '*',
+          );
+          return;
+        }
+
         this.serverCall(frame, key, settings, e.data);
       } else if (e.data.kind === 'done') {
         this.browserDone(key, settings);
