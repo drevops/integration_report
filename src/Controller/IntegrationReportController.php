@@ -33,7 +33,6 @@ class IntegrationReportController extends ControllerBase {
    * {@inheritdoc}
    */
   public static function create(ContainerInterface $container): IntegrationReportController {
-    // @phpstan-ignore-next-line
     return new static(
       $container->get('integration_report.report_manager'),
       $container->get('renderer')
@@ -48,7 +47,7 @@ class IntegrationReportController extends ControllerBase {
    * @param \Drupal\Core\Render\RendererInterface $renderer
    *   The renderer service.
    */
-  public function __construct(
+  final public function __construct(
     protected IntegrationReportManagerInterface $reportManager,
     RendererInterface $renderer,
   ) {
