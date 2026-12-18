@@ -8,6 +8,8 @@ use Drupal\Component\Render\FormattableMarkup;
 use Drupal\Component\Render\MarkupInterface;
 use Drupal\Component\Serialization\Json;
 use Drupal\Component\Utility\Html;
+use Drupal\Core\Access\CsrfRequestHeaderAccessCheck;
+use Drupal\Core\Access\CsrfTokenGenerator;
 use Drupal\Core\Controller\ControllerBase;
 use Drupal\Core\Render\RendererInterface;
 use Drupal\Core\Url;
@@ -19,6 +21,7 @@ use Drupal\integration_report\Result\CheckResult;
 use Drupal\integration_report\Result\ResultStatus;
 use Drupal\integration_report\Result\StepResult;
 use Drupal\integration_report\Runner\CheckRunnerInterface;
+use Drupal\integration_report\ServerCall\ServerCallHandlerInterface;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -47,20 +50,24 @@ class IntegrationReportController extends ControllerBase {
    *   The check runner.
    * @param \Drupal\Core\Render\RendererInterface $renderer
    *   The renderer service.
+   * @param \Drupal\Core\Access\CsrfTokenGenerator $csrfToken
+   *   The CSRF token generator, for the server calls of browser checks.
    */
   public function __construct(
     protected IntegrationPluginManagerInterface $integrationManager,
     protected CheckRunnerInterface $checkRunner,
     protected RendererInterface $renderer,
+    protected CsrfTokenGenerator $csrfToken,
   ) {}
 
   /**
    * Builds the integration report page.
    *
    * Each accessible integration gets a heading row and a row per accessible
-   * check. Each check also gets a frame below the table, which loads
-   * runCheck() for the check. The build() output of each integration goes
-   * below the table.
+   * check. Each check also gets a frame below the table: a server check's
+   * frame loads runCheck(), and a browser check's sandboxed frame loads the
+   * browser page of BrowserCheckController. The build() output of each
+   * integration goes below the table.
    *
    * @return array<mixed>
    *   A render array with the 'table' and 'integrations' children.
@@ -84,15 +91,15 @@ class IntegrationReportController extends ControllerBase {
           'integration_report/integration_report',
         ],
       ],
+      // The page holds the CSRF token of the viewer's session.
+      '#cache' => ['max-age' => 0],
     ];
+
+    $browser_checks = [];
 
     foreach ($this->integrationManager->getIntegrations() as $id => $integration) {
       if (!$integration->access()) {
         continue;
-      }
-
-      foreach ($integration->getLibraries() as $library) {
-        $build['#attached']['library'][] = $library;
       }
 
       $build['table']['#rows'][] = $this->buildIntegrationRow($integration);
@@ -115,12 +122,25 @@ class IntegrationReportController extends ControllerBase {
 
         $build['table']['#rows'][] = $this->buildCheckRow($integration, $check);
         $build['integrations'][$id]['checks'][$check->id] = $this->buildCheckFrame($integration, $check);
+
+        if ($check->browser !== NULL) {
+          $browser_checks[$this->checkKey($integration, $check->id)] = [
+            'serverCalls' => $check->browser->serverCallNames(),
+            'anyServerCall' => $integration instanceof ServerCallHandlerInterface,
+            'slowAfter' => $check->slowAfter,
+          ];
+        }
       }
 
       $build['integrations'][$id]['content'] = $integration->build();
     }
 
-    $build['#attached']['library'] = array_values(array_unique($build['#attached']['library']));
+    if ($browser_checks !== []) {
+      $build['#attached']['drupalSettings']['integrationReport'] = [
+        'csrfToken' => $this->csrfToken->get(CsrfRequestHeaderAccessCheck::TOKEN_KEY),
+        'browserChecks' => $browser_checks,
+      ];
+    }
 
     return $build;
   }
@@ -159,7 +179,8 @@ class IntegrationReportController extends ControllerBase {
 
     $definition = $plugin->getCheck($check);
 
-    if (!$definition instanceof CheckDefinition) {
+    // A browser check runs in its own frame, never on the site.
+    if (!$definition instanceof CheckDefinition || $definition->isBrowser()) {
       throw new NotFoundHttpException();
     }
 
@@ -285,11 +306,21 @@ class IntegrationReportController extends ControllerBase {
    *   A render array.
    */
   protected function buildCheckFrame(IntegrationInterface $integration, CheckDefinition $check): array {
+    $key = $this->checkKey($integration, $check->id);
     $parameters = ['integration' => $integration->getPluginId(), 'check' => $check->id];
-    $url = Url::fromRoute('integration_report.check', $parameters, [
+    $url = Url::fromRoute($check->isBrowser() ? 'integration_report.browser' : 'integration_report.check', $parameters, [
       'absolute' => TRUE,
       'https' => $integration->usesHttps(),
     ]);
+
+    $iframe_attributes = ['src' => $url->toString()];
+
+    // Without 'allow-same-origin' the frame has an opaque origin, so the
+    // browser check's script can't reach the report page or the session.
+    if ($check->isBrowser()) {
+      $iframe_attributes['sandbox'] = 'allow-scripts';
+      $iframe_attributes['data-browser-check'] = $key;
+    }
 
     return [
       '#type' => 'html_tag',
@@ -297,7 +328,7 @@ class IntegrationReportController extends ControllerBase {
       '#attributes' => [
         'class' => ['integration-report-debug-result'],
         // The JavaScript handler opens the frame output by this attribute.
-        'data-debug-result' => $this->checkKey($integration, $check->id),
+        'data-debug-result' => $key,
       ],
       'title' => [
         '#type' => 'html_tag',
@@ -312,9 +343,7 @@ class IntegrationReportController extends ControllerBase {
         '#type' => 'html_tag',
         '#tag' => 'iframe',
         '#value' => '',
-        '#attributes' => [
-          'src' => $url->toString(),
-        ],
+        '#attributes' => $iframe_attributes,
       ],
     ];
   }

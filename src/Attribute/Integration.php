@@ -34,8 +34,6 @@ class Integration extends Plugin {
    * @param bool|null $https
    *   Whether the check frame URLs use HTTPS. NULL uses the protocol of the
    *   report page.
-   * @param string[] $libraries
-   *   Asset libraries that the report page attaches, as 'extension/name'.
    * @param class-string|null $deriver
    *   (optional) The deriver class.
    */
@@ -45,7 +43,6 @@ class Integration extends Plugin {
     public readonly ?TranslatableMarkup $description = NULL,
     public readonly int $weight = 0,
     public readonly ?bool $https = NULL,
-    public readonly array $libraries = [],
     public readonly ?string $deriver = NULL,
   ) {}
 

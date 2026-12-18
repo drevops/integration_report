@@ -28,11 +28,13 @@ final readonly class CheckDefinition {
    * @param string|\Drupal\Core\StringTranslation\TranslatableMarkup $description
    *   The text under the label.
    * @param list<\Drupal\integration_report\Step\StepInterface> $steps
-   *   The steps, in the order they run.
+   *   The server steps, in the order they run. Empty for a browser check.
    * @param int $slowAfter
    *   The time in milliseconds from which a passing check counts as slow.
    * @param bool $access
    *   Whether the check is available in this environment.
+   * @param \Drupal\integration_report\Definition\BrowserDefinition|null $browser
+   *   How the check runs in the browser, or NULL for a server check.
    */
   public function __construct(
     public string $id,
@@ -41,6 +43,14 @@ final readonly class CheckDefinition {
     public array $steps,
     public int $slowAfter = self::DEFAULT_SLOW_AFTER,
     public bool $access = TRUE,
+    public ?BrowserDefinition $browser = NULL,
   ) {}
+
+  /**
+   * Returns whether the check runs its steps in the browser.
+   */
+  public function isBrowser(): bool {
+    return $this->browser instanceof BrowserDefinition;
+  }
 
 }

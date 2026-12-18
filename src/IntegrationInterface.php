@@ -32,14 +32,6 @@ interface IntegrationInterface extends PluginInspectionInterface {
   public function getDescription(): string|TranslatableMarkup;
 
   /**
-   * Returns the asset libraries that the report page attaches.
-   *
-   * @return string[]
-   *   Library names, as 'extension/name'.
-   */
-  public function getLibraries(): array;
-
-  /**
    * Returns whether the check frame URLs use HTTPS.
    *
    * @return bool|null

@@ -59,10 +59,6 @@ class IntegrationBaseTest extends UnitTestCase {
       'description' => [['description' => $description], 'getDescription', $description],
       'description NULL' => [['description' => NULL], 'getDescription', ''],
       'description missing' => [[], 'getDescription', ''],
-      'libraries' => [['libraries' => ['my_module/integration']], 'getLibraries', ['my_module/integration']],
-      'libraries missing' => [[], 'getLibraries', []],
-      'libraries not an array' => [['libraries' => 'my_module/integration'], 'getLibraries', []],
-      'libraries with non-strings' => [['libraries' => ['my_module/a', 5, NULL, 'my_module/b']], 'getLibraries', ['my_module/a', 'my_module/b']],
       'https TRUE' => [['https' => TRUE], 'usesHttps', TRUE],
       'https FALSE' => [['https' => FALSE], 'usesHttps', FALSE],
       'https NULL' => [['https' => NULL], 'usesHttps', NULL],
@@ -92,7 +88,6 @@ class IntegrationBaseTest extends UnitTestCase {
 
     $this->assertSame('', $integration->label());
     $this->assertSame('', $integration->getDescription());
-    $this->assertSame([], $integration->getLibraries());
     $this->assertNull($integration->usesHttps());
   }
 

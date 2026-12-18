@@ -45,7 +45,7 @@ class IntegrationReportXssJsTest extends IntegrationReportJsTestBase {
       }, window.location.origin);
     JS);
 
-    $this->assertJsCondition('document.querySelector("[data-status-result=\'integration_report_example_site/home_page\']").classList.contains("status-report-complete")', 5000);
+    $this->assertJsCondition('document.querySelector("[data-status-result=\'integration_report_example_site/home_page\'] .status-report-message").textContent.includes("Safe item")', 5000);
 
     $xss_executed = $this->getSession()->evaluateScript('window.xssExecuted === true');
     $this->assertFalse($xss_executed, 'XSS payload in message did not execute.');
@@ -117,19 +117,19 @@ class IntegrationReportXssJsTest extends IntegrationReportJsTestBase {
       window.postMessage({
         type: 'IntegrationReportHandler',
         status: 'pass',
-        id: 'integration_report_example_library/reachable',
+        id: 'integration_report_example_site/content_type',
         message: 'test',
         time: '<img src=x onerror="window.xssTime=true">'
       }, window.location.origin);
     JS);
 
-    $this->assertJsCondition('document.querySelector("[data-status-result=\'integration_report_example_library/reachable\']").classList.contains("status-report-complete")', 5000);
+    $this->assertJsCondition('document.querySelector("[data-status-result=\'integration_report_example_site/content_type\'] .status-report-response").textContent.includes("NaN")', 5000);
 
     $xss_time = $this->getSession()->evaluateScript('window.xssTime === true');
     $this->assertFalse($xss_time, 'XSS payload in time did not execute.');
 
     // Verify the response text is safe (NaN for non-numeric time).
-    $response_text = $this->getSession()->evaluateScript('document.querySelector("[data-status-result=\'integration_report_example_library/reachable\'] .status-report-response").textContent');
+    $response_text = $this->getSession()->evaluateScript('document.querySelector("[data-status-result=\'integration_report_example_site/content_type\'] .status-report-response").textContent');
     $this->assertStringNotContainsString('<img', $response_text, 'Response text does not contain HTML.');
   }
 
@@ -155,7 +155,7 @@ class IntegrationReportXssJsTest extends IntegrationReportJsTestBase {
       }, window.location.origin);
     JS);
 
-    $this->assertJsCondition('document.querySelector("[data-status-result=\'integration_report_example_site/home_page\']").classList.contains("status-report-complete")', 5000);
+    $this->assertJsCondition('document.querySelector("[data-status-result=\'integration_report_example_site/home_page\'] .status-report-message").textContent.includes("Check 2")', 5000);
 
     $message_html = $this->getSession()->evaluateScript('document.querySelector("[data-status-result=\'integration_report_example_site/home_page\'] .status-report-message").innerHTML');
 
@@ -183,18 +183,18 @@ class IntegrationReportXssJsTest extends IntegrationReportJsTestBase {
       window.postMessage({
         type: 'IntegrationReportHandler',
         status: 'pass',
-        id: 'integration_report_example_library/reachable',
+        id: 'integration_report_example_site/content_type',
         message: '<ul onmouseover="window.xssEvent=true"><li onclick="window.xssEvent=true">Item</li></ul>',
         time: 50
       }, window.location.origin);
     JS);
 
-    $this->assertJsCondition('document.querySelector("[data-status-result=\'integration_report_example_library/reachable\']").classList.contains("status-report-complete")', 5000);
+    $this->assertJsCondition('document.querySelector("[data-status-result=\'integration_report_example_site/content_type\'] .status-report-message").textContent.includes("Item")', 5000);
 
     $xss_event = $this->getSession()->evaluateScript('window.xssEvent === true');
     $this->assertFalse($xss_event, 'Event handler XSS did not execute.');
 
-    $message_html = $this->getSession()->evaluateScript('document.querySelector("[data-status-result=\'integration_report_example_library/reachable\'] .status-report-message").innerHTML');
+    $message_html = $this->getSession()->evaluateScript('document.querySelector("[data-status-result=\'integration_report_example_site/content_type\'] .status-report-message").innerHTML');
     $this->assertStringNotContainsString('onmouseover', $message_html, 'onmouseover attribute stripped.');
     $this->assertStringNotContainsString('onclick', $message_html, 'onclick attribute stripped.');
     $this->assertStringContainsString('<ul>', $message_html, 'ul tag preserved.');

@@ -13,6 +13,9 @@ describe('Drupal.IntegrationReport', function () {
           return `&#${c.charCodeAt(0)};`;
         });
       },
+      url(path) {
+        return `/${path}`;
+      },
       behaviors: {},
     };
     global.once = jest.fn(function () {
@@ -327,6 +330,452 @@ describe('Drupal.IntegrationReport', function () {
 
       const row = document.querySelector('[data-status-result="report_a"]');
       expect(row.classList.contains('status-report-complete')).toBe(expected);
+    });
+  });
+  describe('browser checks', function () {
+    const KEY = 'stripe/checkout';
+
+    function setupPage(settings = {}) {
+      document.body.innerHTML = `
+        <div data-status-result="${KEY}" class="warning">
+          <div class="status-report-message"></div>
+          <div class="status-report-response">Loading...</div>
+        </div>
+        <div data-status-result="other/check" class="warning">
+          <div class="status-report-message"></div>
+          <div class="status-report-response">Loading...</div>
+        </div>
+        <iframe data-browser-check="${KEY}"></iframe>
+        <iframe data-browser-check="other/check"></iframe>`;
+
+      window.drupalSettings = {
+        integrationReport: {
+          csrfToken: 'token-1',
+          browserChecks: {
+            [KEY]: {
+              serverCalls: ['verify'],
+              anyServerCall: false,
+              slowAfter: 1000,
+              ...settings,
+            },
+          },
+        },
+      };
+
+      const frame = document.querySelector(`[data-browser-check="${KEY}"]`);
+      frame.contentWindow.postMessage = jest.fn();
+
+      return frame;
+    }
+
+    function send(frame, data, origin = 'null') {
+      Drupal.IntegrationReport.handleMessage({
+        origin,
+        source: frame.contentWindow,
+        data: { type: 'IntegrationReportBrowser', ...data },
+      });
+    }
+
+    function step(id, status, extra = {}) {
+      return {
+        kind: 'step',
+        id,
+        label: `Step ${id}`,
+        status,
+        time: 10,
+        ...extra,
+      };
+    }
+
+    function row(key = KEY) {
+      return Array.from(document.querySelectorAll('[data-status-result]')).find(
+        (el) => el.dataset.statusResult === key,
+      );
+    }
+
+    beforeEach(function () {
+      Drupal.IntegrationReport.browserStates = new Map();
+      global.fetch = jest.fn();
+    });
+
+    test('shows the steps and a pass after done', function () {
+      const frame = setupPage();
+
+      send(frame, step('sdk', 'pass'));
+      send(frame, step('token', 'pass', { message: 'Created <b>tok</b>' }));
+      send(frame, { kind: 'done' });
+
+      expect(row().classList.contains('ok')).toBe(true);
+      expect(row().querySelector('.status-report-response').textContent).toBe(
+        'OK (20ms)',
+      );
+      const items = row().querySelectorAll('li.integration-report-step-pass');
+      expect(items).toHaveLength(2);
+      expect(items[1].textContent).toBe(
+        'Passed Step token (10 ms): Created <b>tok</b>',
+      );
+      expect(row().querySelector('b')).toBeNull();
+    });
+
+    test('fails the check when a step fails', function () {
+      const frame = setupPage();
+
+      send(frame, step('sdk', 'fail', { message: 'No SDK.' }));
+      send(frame, step('token', 'skipped'));
+      send(frame, { kind: 'done' });
+
+      expect(row().classList.contains('error')).toBe(true);
+      expect(
+        row().querySelectorAll('li.integration-report-step-skipped'),
+      ).toHaveLength(1);
+    });
+
+    test('marks a slow check', function () {
+      const frame = setupPage({ slowAfter: 15 });
+
+      send(frame, step('sdk', 'pass'));
+      send(frame, step('token', 'pass'));
+      send(frame, { kind: 'done' });
+
+      expect(row().classList.contains('warning')).toBe(true);
+      expect(row().querySelector('.status-report-response').textContent).toBe(
+        'SLOW (20ms)',
+      );
+    });
+
+    test('fails a check that reports no steps', function () {
+      const frame = setupPage();
+
+      send(frame, { kind: 'done' });
+
+      expect(row().classList.contains('error')).toBe(true);
+      expect(row().textContent).toContain('The script reported no steps.');
+    });
+
+    test('normalises step data', function () {
+      const frame = setupPage();
+
+      send(frame, step('a', 'maybe'));
+      send(frame, step('a', 'pass'));
+      send(frame, step('b', 'pass', { time: 'slow', message: undefined }));
+      send(frame, step('c', 'pass', { time: -5, label: 'x'.repeat(300) }));
+      send(frame, { kind: 'done' });
+
+      const items = row().querySelectorAll('li');
+      expect(items).toHaveLength(3);
+      expect(items[0].classList.contains('integration-report-step-fail')).toBe(
+        true,
+      );
+      expect(items[1].textContent).toBe('Passed Step b (0 ms)');
+      expect(items[2].textContent).toContain(`${'x'.repeat(200)} (0 ms)`);
+      expect(items[2].textContent).not.toContain('x'.repeat(201));
+    });
+
+    test('accepts at most the step limit', function () {
+      const frame = setupPage();
+
+      for (let i = 0; i < Drupal.IntegrationReport.BROWSER_MAX_STEPS + 5; i++) {
+        send(frame, step(`s${i}`, 'pass', { time: 0 }));
+      }
+      send(frame, { kind: 'done' });
+
+      expect(row().querySelectorAll('li')).toHaveLength(
+        Drupal.IntegrationReport.BROWSER_MAX_STEPS,
+      );
+    });
+
+    test('fails the check when a dropped step fails', function () {
+      const frame = setupPage();
+
+      send(frame, step('script', 'pass'));
+      send(frame, step('script', 'fail', { message: 'Uncaught error.' }));
+      send(frame, { kind: 'done' });
+
+      expect(row().classList.contains('error')).toBe(true);
+      expect(row().textContent).toContain(
+        'A step failed after the step limit or with an ID that was already used.',
+      );
+    });
+
+    test('fails the check when a step past the limit fails', function () {
+      const frame = setupPage();
+
+      for (let i = 0; i < Drupal.IntegrationReport.BROWSER_MAX_STEPS; i++) {
+        send(frame, step(`s${i}`, 'pass', { time: 0 }));
+      }
+      send(frame, step('late', 'fail'));
+      send(frame, step('later', 'pass'));
+      send(frame, { kind: 'done' });
+
+      expect(row().classList.contains('error')).toBe(true);
+      expect(
+        row().querySelectorAll('li.integration-report-step-fail'),
+      ).toHaveLength(1);
+    });
+
+    test.each([
+      ['the page origin', { origin: window.location.origin }],
+      ['another origin', { origin: 'https://attacker.example' }],
+      ['an unknown window', { source: {} }],
+      ['no source', { source: null }],
+    ])('ignores a message from %s', function (name, overrides) {
+      const frame = setupPage();
+
+      Drupal.IntegrationReport.handleMessage({
+        origin: 'null',
+        source: frame.contentWindow,
+        data: { type: 'IntegrationReportBrowser', kind: 'done' },
+        ...overrides,
+      });
+
+      expect(row().classList.contains('warning')).toBe(true);
+      expect(row().classList.contains('status-report-complete')).toBe(false);
+    });
+
+    test('takes the check from the sending frame, never from the message', function () {
+      const frame = setupPage();
+
+      send(frame, step('forged', 'pass', { check: 'other/check' }));
+      send(frame, { kind: 'done', check: 'other/check' });
+
+      expect(row().classList.contains('ok')).toBe(true);
+      expect(row('other/check').classList.contains('warning')).toBe(true);
+    });
+
+    test('ignores a frame whose check has no settings', function () {
+      setupPage();
+      const other = document.querySelector(
+        '[data-browser-check="other/check"]',
+      );
+
+      send(other, { kind: 'done' });
+
+      expect(
+        row('other/check').classList.contains('status-report-complete'),
+      ).toBe(false);
+    });
+
+    test('ignores messages after done', function () {
+      const frame = setupPage();
+
+      send(frame, step('sdk', 'pass'));
+      send(frame, { kind: 'done' });
+      send(frame, step('late', 'fail'));
+      send(frame, { kind: 'done' });
+
+      expect(row().classList.contains('ok')).toBe(true);
+      expect(row().querySelectorAll('li')).toHaveLength(1);
+    });
+
+    test('fails a check that does not finish in time', function () {
+      jest.useFakeTimers();
+      const frame = setupPage();
+
+      Drupal.IntegrationReport.startBrowserTimer(KEY);
+      send(frame, step('sdk', 'pass'));
+      jest.advanceTimersByTime(Drupal.IntegrationReport.BROWSER_TIMEOUT);
+
+      expect(row().classList.contains('error')).toBe(true);
+      expect(row().textContent).toContain(
+        'The check did not finish within 30 seconds.',
+      );
+      jest.useRealTimers();
+    });
+
+    test('does not fail a finished check when the timer ends', function () {
+      jest.useFakeTimers();
+      const frame = setupPage();
+
+      Drupal.IntegrationReport.startBrowserTimer(KEY);
+      send(frame, step('sdk', 'pass'));
+      send(frame, { kind: 'done' });
+      jest.advanceTimersByTime(Drupal.IntegrationReport.BROWSER_TIMEOUT);
+
+      expect(row().classList.contains('ok')).toBe(true);
+      jest.useRealTimers();
+    });
+
+    test('forwards a listed server call and posts the answer back', async function () {
+      const frame = setupPage();
+      global.fetch.mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve({ valid: true }),
+      });
+
+      await Drupal.IntegrationReport.serverCall(
+        frame,
+        KEY,
+        window.drupalSettings.integrationReport.browserChecks[KEY],
+        { requestId: 7, name: 'verify', payload: { token: 'tok' } },
+      );
+
+      expect(global.fetch).toHaveBeenCalledWith(
+        '/admin/reports/integrations/stripe/checkout/server-call/verify',
+        expect.objectContaining({
+          method: 'POST',
+          credentials: 'same-origin',
+          body: '{"token":"tok"}',
+          headers: expect.objectContaining({ 'X-CSRF-Token': 'token-1' }),
+        }),
+      );
+      expect(frame.contentWindow.postMessage).toHaveBeenCalledWith(
+        {
+          type: 'IntegrationReportBrowser',
+          kind: 'serverCallResult',
+          requestId: 7,
+          ok: true,
+          result: { valid: true },
+        },
+        '*',
+      );
+    });
+
+    test('encodes the parts of the check key in the URL', async function () {
+      const frame = setupPage({ anyServerCall: true });
+      global.fetch.mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve({}),
+      });
+
+      await Drupal.IntegrationReport.serverCall(
+        frame,
+        'derived:one/checkout',
+        { anyServerCall: true },
+        { requestId: 1, name: 'any_name', payload: 'not an object' },
+      );
+
+      expect(global.fetch).toHaveBeenCalledWith(
+        '/admin/reports/integrations/derived%3Aone/checkout/server-call/any_name',
+        expect.objectContaining({ body: '{}' }),
+      );
+    });
+
+    test.each([
+      ['an unlisted name', { name: 'refund' }],
+      ['an invalid name', { name: 'Verify/../x' }],
+    ])('rejects %s without a request', async function (label, data) {
+      const frame = setupPage();
+
+      await Drupal.IntegrationReport.serverCall(
+        frame,
+        KEY,
+        window.drupalSettings.integrationReport.browserChecks[KEY],
+        { requestId: 2, ...data },
+      );
+
+      expect(global.fetch).not.toHaveBeenCalled();
+      expect(frame.contentWindow.postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          ok: false,
+          error: 'The check has no such server call.',
+        }),
+        '*',
+      );
+    });
+
+    test('posts the error of a failed server call', async function () {
+      const frame = setupPage();
+      global.fetch.mockResolvedValue({
+        ok: false,
+        json: () => Promise.resolve({ error: 'The server call failed.' }),
+      });
+
+      await Drupal.IntegrationReport.serverCall(
+        frame,
+        KEY,
+        window.drupalSettings.integrationReport.browserChecks[KEY],
+        { requestId: 3, name: 'verify' },
+      );
+
+      expect(frame.contentWindow.postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          ok: false,
+          error: 'The server call failed.',
+        }),
+        '*',
+      );
+    });
+
+    test('posts a generic error when the request fails', async function () {
+      const frame = setupPage();
+      global.fetch.mockRejectedValue(new Error('Network down with secret'));
+
+      await Drupal.IntegrationReport.serverCall(
+        frame,
+        KEY,
+        window.drupalSettings.integrationReport.browserChecks[KEY],
+        { requestId: 4, name: 'verify' },
+      );
+
+      expect(frame.contentWindow.postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          ok: false,
+          error: 'The server call failed.',
+        }),
+        '*',
+      );
+    });
+
+    test('routes a server call message to the forwarder', function () {
+      const frame = setupPage();
+      const spy = jest
+        .spyOn(Drupal.IntegrationReport, 'serverCall')
+        .mockResolvedValue(undefined);
+
+      send(frame, { kind: 'serverCall', requestId: 5, name: 'verify' });
+
+      expect(spy).toHaveBeenCalledWith(
+        frame,
+        KEY,
+        window.drupalSettings.integrationReport.browserChecks[KEY],
+        expect.objectContaining({ requestId: 5, name: 'verify' }),
+      );
+      spy.mockRestore();
+    });
+
+    test('forwards at most the server call limit', function () {
+      const frame = setupPage();
+      const spy = jest
+        .spyOn(Drupal.IntegrationReport, 'serverCall')
+        .mockResolvedValue(undefined);
+      const limit = Drupal.IntegrationReport.BROWSER_MAX_SERVER_CALLS;
+
+      for (let i = 1; i <= limit + 2; i++) {
+        send(frame, { kind: 'serverCall', requestId: i, name: 'verify' });
+      }
+
+      expect(spy).toHaveBeenCalledTimes(limit);
+      expect(frame.contentWindow.postMessage).toHaveBeenCalledTimes(2);
+      expect(frame.contentWindow.postMessage).toHaveBeenLastCalledWith(
+        {
+          type: 'IntegrationReportBrowser',
+          kind: 'serverCallResult',
+          requestId: limit + 2,
+          ok: false,
+          error: 'The check made too many server calls.',
+        },
+        '*',
+      );
+      spy.mockRestore();
+    });
+
+    test('starts a timer for each browser frame once', function () {
+      setupPage();
+      const spy = jest
+        .spyOn(Drupal.IntegrationReport, 'startBrowserTimer')
+        .mockImplementation(() => {});
+      global.once.mockImplementation(function (id, selector) {
+        return id === 'integration-report-browser'
+          ? Array.from(document.querySelectorAll(selector))
+          : [];
+      });
+
+      Drupal.behaviors.integrationReport.attach(document);
+
+      expect(spy).toHaveBeenCalledTimes(2);
+      expect(spy).toHaveBeenCalledWith(KEY);
+      spy.mockRestore();
+      global.once.mockImplementation(() => []);
     });
   });
 });

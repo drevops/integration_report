@@ -5,17 +5,23 @@ declare(strict_types=1);
 namespace Drupal\Tests\integration_report\Unit\Controller;
 
 use Drupal\Component\Serialization\Json;
+use Drupal\Core\Access\CsrfRequestHeaderAccessCheck;
+use Drupal\Core\Access\CsrfTokenGenerator;
 use Drupal\Core\Logger\LoggerChannelFactoryInterface;
 use Drupal\Core\Render\Markup;
 use Drupal\Core\Render\RendererInterface;
 use Drupal\Core\Routing\UrlGeneratorInterface;
+use Drupal\integration_report\Browser\BrowserPage;
 use Drupal\integration_report\Controller\IntegrationReportController;
+use Drupal\integration_report\Definition\BrowserDefinition;
 use Drupal\integration_report\Definition\CheckDefinition;
 use Drupal\integration_report\IntegrationInterface;
 use Drupal\integration_report\IntegrationPluginManagerInterface;
 use Drupal\integration_report\Result\CheckResult;
 use Drupal\integration_report\Result\StepResult;
 use Drupal\integration_report\Runner\CheckRunnerInterface;
+use Drupal\integration_report\ServerCall\ServerCallHandlerInterface;
+use Drupal\integration_report\ServerCall\ServerCallResponse;
 use Drupal\Tests\UnitTestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -63,7 +69,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
       $key = $parameters['integration'] . '/' . $parameters['check'];
       $this->urlOptions[$key] = $options;
 
-      return 'http://example.com/admin/reports/integrations/' . $key;
+      return 'http://example.com/admin/reports/integrations/' . $key . ($route === 'integration_report.browser' ? '/browser' : '');
     });
 
     $container = new ContainerBuilder();
@@ -95,7 +101,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
       return '<ul><li>rendered</li></ul>';
     });
 
-    $controller = new IntegrationReportController($this->createManager(['stripe' => $integration]), $runner, $renderer);
+    $controller = new IntegrationReportController($this->createManager(['stripe' => $integration]), $runner, $renderer, $this->createCsrfToken());
     $response = $controller->runCheck('stripe', 'api');
     $content = (string) $response->getContent();
 
@@ -130,7 +136,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
     $runner = $this->createMock(CheckRunnerInterface::class);
     $runner->method('run')->willReturn(new CheckResult('api', $step_results, $slow_after));
 
-    $controller = new IntegrationReportController($this->createManager(['stripe' => $integration]), $runner, $this->createMock(RendererInterface::class));
+    $controller = new IntegrationReportController($this->createManager(['stripe' => $integration]), $runner, $this->createMock(RendererInterface::class), $this->createCsrfToken());
     $payload = $this->extractPayload((string) $controller->runCheck('stripe', 'api')->getContent());
 
     $this->assertSame($expected, $payload['status']);
@@ -175,7 +181,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
       return '';
     });
 
-    $controller = new IntegrationReportController($this->createManager(['stripe' => $integration]), $runner, $renderer);
+    $controller = new IntegrationReportController($this->createManager(['stripe' => $integration]), $runner, $renderer, $this->createCsrfToken());
     $controller->runCheck('stripe', 'api');
 
     $this->assertCount(1, $items);
@@ -212,7 +218,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
     $renderer = $this->createMock(RendererInterface::class);
     $renderer->method('renderInIsolation')->willReturn(Markup::create('</script><script>window.xss=1</script>'));
 
-    $controller = new IntegrationReportController($this->createManager(['stripe' => $integration]), $runner, $renderer);
+    $controller = new IntegrationReportController($this->createManager(['stripe' => $integration]), $runner, $renderer, $this->createCsrfToken());
     $content = (string) $controller->runCheck('stripe', 'api')->getContent();
 
     $this->assertSame(1, substr_count($content, '</script>'));
@@ -231,7 +237,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
     $runner = $this->createMock(CheckRunnerInterface::class);
     $runner->expects($this->never())->method('run');
 
-    $controller = new IntegrationReportController($this->createManager([]), $runner, $this->createMock(RendererInterface::class));
+    $controller = new IntegrationReportController($this->createManager([]), $runner, $this->createMock(RendererInterface::class), $this->createCsrfToken());
     $response = $controller->runCheck($integration_id, 'api');
 
     $this->assertSame(400, $response->getStatusCode());
@@ -267,7 +273,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
     $runner = $this->createMock(CheckRunnerInterface::class);
     $runner->expects($this->never())->method('run');
 
-    $controller = new IntegrationReportController($this->createManager(['stripe' => $integration]), $runner, $this->createMock(RendererInterface::class));
+    $controller = new IntegrationReportController($this->createManager(['stripe' => $integration]), $runner, $this->createMock(RendererInterface::class), $this->createCsrfToken());
 
     $this->expectException(AccessDeniedHttpException::class);
     $controller->runCheck('stripe', 'api');
@@ -295,7 +301,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
     $runner = $this->createMock(CheckRunnerInterface::class);
     $runner->expects($this->never())->method('run');
 
-    $controller = new IntegrationReportController($this->createManager(['stripe' => $integration]), $runner, $this->createMock(RendererInterface::class));
+    $controller = new IntegrationReportController($this->createManager(['stripe' => $integration]), $runner, $this->createMock(RendererInterface::class), $this->createCsrfToken());
 
     $this->expectException(NotFoundHttpException::class);
     $controller->runCheck('stripe', 'missing');
@@ -313,6 +319,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
     $container->set(IntegrationPluginManagerInterface::class, $manager);
     $container->set(CheckRunnerInterface::class, $this->createMock(CheckRunnerInterface::class));
     $container->set(RendererInterface::class, $this->createMock(RendererInterface::class));
+    $container->set(CsrfTokenGenerator::class, $this->createCsrfToken());
 
     $build = IntegrationReportController::create($container)->overview();
 
@@ -330,6 +337,8 @@ class IntegrationReportControllerTest extends UnitTestCase {
     $this->assertSame(['integration-report-table'], $build['table']['#attributes']['class']);
     $this->assertSame([], $build['integrations']);
     $this->assertSame(['integration_report/integration_report'], $build['#attached']['library']);
+    $this->assertArrayNotHasKey('drupalSettings', $build['#attached'], 'A page without browser checks gets no CSRF token.');
+    $this->assertSame(0, $build['#cache']['max-age']);
   }
 
   /**
@@ -348,7 +357,6 @@ class IntegrationReportControllerTest extends UnitTestCase {
     $denied = $this->createIntegration('denied', ['access' => FALSE, 'checks' => [$this->createCheck('api')]]);
     $denied->expects($this->never())->method('getChecks');
     $denied->expects($this->never())->method('build');
-    $denied->expects($this->never())->method('getLibraries');
     $second = $this->createIntegration('second', ['checks' => [$this->createCheck('api')]]);
 
     $build = $this->createController($this->createManager(['first' => $first, 'denied' => $denied, 'second' => $second]))->overview();
@@ -422,16 +430,44 @@ class IntegrationReportControllerTest extends UnitTestCase {
   }
 
   /**
-   * Test overview attaches the libraries of accessible integrations once each.
+   * Test overview gives browser checks a sandboxed frame and their settings.
    */
-  public function testOverviewLibraries(): void {
-    $first = $this->createIntegration('first', ['libraries' => ['my_module/first', 'my_module/shared']]);
-    $second = $this->createIntegration('second', ['libraries' => ['my_module/shared']]);
-    $denied = $this->createIntegration('denied', ['access' => FALSE, 'libraries' => ['my_module/denied']]);
+  public function testOverviewBrowserChecks(): void {
+    $listed = $this->createIntegration('listed', ['checks' => [$this->createBrowserCheck('checkout', ['verify', 'refund']), $this->createCheck('api')]]);
+    $catch_all = $this->createIntegration('catch_all', ['catch_all' => TRUE, 'checks' => [$this->createBrowserCheck('widget')]]);
+    $denied = $this->createIntegration('denied', ['access' => FALSE, 'checks' => [$this->createBrowserCheck('hidden')]]);
 
-    $build = $this->createController($this->createManager(['first' => $first, 'second' => $second, 'denied' => $denied]))->overview();
+    $build = $this->createController($this->createManager(['listed' => $listed, 'catch_all' => $catch_all, 'denied' => $denied]))->overview();
 
-    $this->assertSame(['integration_report/integration_report', 'my_module/first', 'my_module/shared'], $build['#attached']['library']);
+    $frame = $build['integrations']['listed']['checks']['checkout']['iframe']['#attributes'];
+    $this->assertSame('http://example.com/admin/reports/integrations/listed/checkout/browser', $frame['src']);
+    $this->assertSame('allow-scripts', $frame['sandbox']);
+    $this->assertSame('listed/checkout', $frame['data-browser-check']);
+
+    $server_frame = $build['integrations']['listed']['checks']['api']['iframe']['#attributes'];
+    $this->assertSame(['src' => 'http://example.com/admin/reports/integrations/listed/api'], $server_frame, 'A server check frame is not sandboxed.');
+
+    $this->assertSame([
+      'csrfToken' => 'token-1',
+      'browserChecks' => [
+        'listed/checkout' => ['serverCalls' => ['verify', 'refund'], 'anyServerCall' => FALSE, 'slowAfter' => 5000],
+        'catch_all/widget' => ['serverCalls' => [], 'anyServerCall' => TRUE, 'slowAfter' => 5000],
+      ],
+    ], $build['#attached']['drupalSettings']['integrationReport']);
+  }
+
+  /**
+   * Test that runCheck returns 404 for a browser check.
+   */
+  public function testRunCheckRejectsBrowserCheck(): void {
+    $integration = $this->createIntegration('stripe', ['checks' => [$this->createBrowserCheck('checkout')]]);
+    $runner = $this->createMock(CheckRunnerInterface::class);
+    $runner->expects($this->never())->method('run');
+
+    $controller = new IntegrationReportController($this->createManager(['stripe' => $integration]), $runner, $this->createMock(RendererInterface::class), $this->createCsrfToken());
+
+    $this->expectException(NotFoundHttpException::class);
+    $controller->runCheck('stripe', 'checkout');
   }
 
   /**
@@ -465,7 +501,31 @@ class IntegrationReportControllerTest extends UnitTestCase {
    *   The integration plugin manager.
    */
   protected function createController(IntegrationPluginManagerInterface $manager): IntegrationReportController {
-    return new IntegrationReportController($manager, $this->createMock(CheckRunnerInterface::class), $this->createMock(RendererInterface::class));
+    return new IntegrationReportController($manager, $this->createMock(CheckRunnerInterface::class), $this->createMock(RendererInterface::class), $this->createCsrfToken());
+  }
+
+  /**
+   * Creates a CSRF token generator that returns 'token-1' for server calls.
+   */
+  protected function createCsrfToken(): CsrfTokenGenerator {
+    $csrf_token = $this->createMock(CsrfTokenGenerator::class);
+    $csrf_token->method('get')->with(CsrfRequestHeaderAccessCheck::TOKEN_KEY)->willReturn('token-1');
+
+    return $csrf_token;
+  }
+
+  /**
+   * Creates a browser check.
+   *
+   * @param string $id
+   *   The check ID.
+   * @param list<string> $server_calls
+   *   The names of its server calls.
+   */
+  protected function createBrowserCheck(string $id, array $server_calls = []): CheckDefinition {
+    $handlers = array_fill_keys($server_calls, static fn(): ServerCallResponse => ServerCallResponse::create());
+
+    return new CheckDefinition($id, $id, '', [], 5000, TRUE, new BrowserDefinition('/check.js', BrowserPage::Minimal, NULL, $handlers));
   }
 
   /**
@@ -486,20 +546,19 @@ class IntegrationReportControllerTest extends UnitTestCase {
    * @param string $id
    *   The plugin ID.
    * @param array<string, mixed> $settings
-   *   Overrides for 'label', 'description', 'access', 'https', 'libraries',
+   *   Overrides for 'label', 'description', 'access', 'https', 'catch_all',
    *   'build', 'checks' and 'checks_exception'.
    *
    * @return \Drupal\integration_report\IntegrationInterface&\PHPUnit\Framework\MockObject\MockObject
    *   The integration.
    */
   protected function createIntegration(string $id, array $settings = []): IntegrationInterface&MockObject {
-    $integration = $this->createMock(IntegrationInterface::class);
+    $integration = empty($settings['catch_all']) ? $this->createMock(IntegrationInterface::class) : $this->createMockForIntersectionOfInterfaces([IntegrationInterface::class, ServerCallHandlerInterface::class]);
     $integration->method('getPluginId')->willReturn($id);
     $integration->method('label')->willReturn($settings['label'] ?? $id);
     $integration->method('getDescription')->willReturn($settings['description'] ?? '');
     $integration->method('access')->willReturn($settings['access'] ?? TRUE);
     $integration->method('usesHttps')->willReturn($settings['https'] ?? NULL);
-    $integration->method('getLibraries')->willReturn($settings['libraries'] ?? []);
     $integration->method('build')->willReturn($settings['build'] ?? []);
 
     if (isset($settings['checks_exception'])) {

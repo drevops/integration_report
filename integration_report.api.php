@@ -10,9 +10,12 @@ declare(strict_types=1);
 use Drupal\Core\Site\Settings;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\integration_report\Attribute\Integration;
+use Drupal\integration_report\Browser\BrowserPage;
 use Drupal\integration_report\Builder\IntegrationBuilder;
 use Drupal\integration_report\IntegrationBase;
 use Drupal\integration_report\Result\StepResult;
+use Drupal\integration_report\ServerCall\ServerCallRequest;
+use Drupal\integration_report\ServerCall\ServerCallResponse;
 use Drupal\integration_report\Step\CallbackStep;
 use Drupal\integration_report\Step\HttpStatusStep;
 use Drupal\integration_report\Step\ResponseContainsStep;
@@ -61,8 +64,6 @@ function hook_integration_report_info_alter(array &$definitions): void {
  *   weights sort by label. Defaults to 0.
  * - https: Whether the check frame URLs use HTTPS. NULL uses the protocol of
  *   the report page. Defaults to NULL.
- * - libraries: Asset libraries that the report page attaches, as
- *   'extension/name'. Defaults to none.
  * - deriver: A deriver class that makes several integrations from 1 class.
  *
  * The constructor of the base class takes the 3 plugin arguments. Add
@@ -112,6 +113,26 @@ class ExampleModulePaymentsIntegration extends IntegrationBase {
       ->step(new CallbackStep('currency', $this->t('Balance is in the site currency'), $this->checkCurrency(...)))
       // Run this check only where the key is configured.
       ->access(Settings::get('example_module_api_key') !== NULL);
+
+    // A browser check: its script runs in a sandboxed frame of the report
+    // page and reports its steps with IntegrationReport.step(). The script
+    // asks the site to run the 'verify' server call.
+    $integration->check('checkout', $this->t('Checkout widget'))
+      ->browser('https://cdn.example.com/checkout-check.js')
+      ->page(BrowserPage::Minimal)
+      ->serverCall('verify', $this->verifyToken(...));
+  }
+
+  /**
+   * Checks a token that the checkout widget created in the browser.
+   *
+   * The payload comes from the browser script, so the handler validates it.
+   * Everything in the answer reaches the script, so it holds no secrets.
+   */
+  protected function verifyToken(ServerCallRequest $request): ServerCallResponse {
+    $token = $request->getString('token');
+
+    return ServerCallResponse::create(['valid' => $token !== NULL && str_starts_with($token, 'tok_')]);
   }
 
   /**
@@ -137,8 +158,7 @@ class ExampleModulePaymentsIntegration extends IntegrationBase {
    * Content to show below the status table.
    *
    * Optional, not required for most integrations. The renderer filters
-   * '#markup' with Xss::filterAdmin(). Scripts go in the 'libraries' property
-   * of the attribute.
+   * '#markup' with Xss::filterAdmin(). Scripts go in a browser check.
    *
    * @return array
    *   A render array, or an empty array for none.

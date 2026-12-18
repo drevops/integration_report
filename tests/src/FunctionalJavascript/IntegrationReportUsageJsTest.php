@@ -92,16 +92,6 @@ class IntegrationReportUsageJsTest extends IntegrationReportPayloadJsTestBase {
   }
 
   /**
-   * Tests that an integration library loads and runs on the report page.
-   */
-  public function testLibraryLoadsScript(): void {
-    $this->visitReportPage(['library' => 'marker']);
-
-    $this->assertJsCondition('window.integrationReportTestJsRan === true', 5000);
-    $this->assertSame(1, $this->countElements('script[src*="integration_report_test/js/marker.js"]'));
-  }
-
-  /**
    * Tests an integration without access.
    */
   public function testIntegrationWithoutAccess(): void {

@@ -36,6 +36,7 @@ Integration Report checks the 3rd-party services your Drupal site calls and show
 - An integration defines its checks with a typed builder, and each check runs its steps in order.
 - Shipped step classes check an HTTP status or the text of a response, and a custom step is 1 PHP method.
 - Each check runs in its own `<iframe>`, which suits checks that redirect, such as single sign-on (SSO).
+- A browser check runs a script in a sandboxed `<iframe>`, for things that only work in a browser, such as a vendor's JavaScript. The script can ask the site to run named server calls.
 - An integration or a single check can stay off the page, such as in production.
 - Another module can hide or reorder integrations with `hook_integration_report_info_alter()`.
 
@@ -154,7 +155,6 @@ The `#[Integration]` attribute takes the following properties:
 | `description` | Empty | The text under the name. |
 | `weight` | `0` | The order on the page. Lower weights come first, and integrations with the same weight sort by label. |
 | `https` | `NULL` | If `TRUE`, the check `<iframe>` URLs use HTTPS. If `FALSE`, they use HTTP. If `NULL`, they use the protocol of the report page. |
-| `libraries` | None | Asset libraries that the page attaches, such as `['my_module/api_report']`. Read [Scripts from integration libraries](#scripts-from-integration-libraries) before you add one. |
 | `deriver` | None | A deriver class that makes several integrations from 1 class, such as 1 integration per configured endpoint. |
 
 An integration implements `define()` and can also override the following methods:
@@ -163,7 +163,6 @@ An integration implements `define()` and can also override the following methods
 |---|---|---|
 | `access()` | `TRUE` | If `FALSE`, the page leaves the integration out and its check URLs return 403. |
 | `build()` | Empty | A render array that the page shows below the table. |
-| `getLibraries()` | The `libraries` property | The libraries to attach, for an integration that picks them at runtime. |
 
 `IntegrationBase` autowires each constructor argument after the first 3 by its type, so an integration that needs a service adds it to its constructor and needs no `create()` method.
 
@@ -175,12 +174,79 @@ To change the integration of another module, implement `hook_integration_report_
 
 | Method | Default | Description |
 |---|---|---|
-| `step($step)` | Required | Adds a step. Steps run in the order you add them. |
+| `step($step)` | None | Adds a server step. Steps run in the order you add them. |
+| `browser($script)` | None | Makes the check a browser check, as [Write a browser check](#write-a-browser-check) describes. |
 | `description($text)` | Empty | The text under the check's label. |
 | `slowAfter($milliseconds)` | `10000` | The time from which a passing check shows as slow. |
-| `access($access)` | `TRUE` | If `FALSE`, the page leaves the check out and its URL returns 403. |
+| `access($access)` | `TRUE` | If `FALSE`, the page leaves the check out and its URLs return 403. |
 
-Check and step IDs use lowercase letters, digits and underscores. A check ID is unique within its integration, and a step ID within its check.
+A check has server steps or a browser script, never both. Check and step IDs and server call names use lowercase letters, digits and underscores. A check ID is unique within its integration, and a step ID or a server call name within its check.
+
+### Write a browser check
+
+A browser check tests something that only works in a browser, such as a vendor's JavaScript SDK or a checkout widget. Its script runs in a sandboxed `<iframe>` on the report page, where it can't read the page or your site's responses as the person viewing the report.
+
+To add a browser check, call `browser()` with the URL of your script instead of adding steps:
+
+```php
+$integration->check('checkout', $this->t('Checkout in the browser'))
+  ->browser(Url::fromUri('base:' . $this->moduleList->getPath('my_module') . '/js/checkout-check.js')->toString())
+  ->data(new CheckoutData($this->config->get('public_key')))
+  ->serverCall('verify', $this->verifyToken(...));
+```
+
+The script reports its steps through the `IntegrationReport` object:
+
+```js
+(async ({ IntegrationReport }) => {
+  const token = await IntegrationReport.step('token', 'Test token created', () =>
+    Vendor.createToken(IntegrationReport.data.publicKey),
+  );
+
+  await IntegrationReport.step('verify', 'Site verifies the token', async () => {
+    const answer = await IntegrationReport.serverCall('verify', { token });
+    if (!answer.valid) {
+      throw new Error('The site rejected the token.');
+    }
+  });
+
+  IntegrationReport.done();
+})(window);
+```
+
+`IntegrationReport` has the following members:
+
+| Member | Description |
+|---|---|
+| `data` | The values from `data()`, as a plain object. |
+| `step(id, label, callback)` | Runs the callback and reports a step. The step passes when the callback returns or resolves, and fails with the error message when it throws or rejects. After a failure, later steps report **Skipped** without running. Returns the callback's value. |
+| `serverCall(name, payload)` | Asks the site to run a server call of the check, and resolves with its answer. Rejects with the error when the call fails. |
+| `done()` | Reports that the check has finished. Call it after the last step. |
+
+A check that doesn't call `done()` within 30 seconds fails, and so does a script that throws an error outside a step or fails to load. Step messages show as plain text.
+
+The check's PHP sets up the script with the following builder methods:
+
+| Method | Description |
+|---|---|
+| `browser($script)` | The URL of the script: an `http` or `https` URL, or a path that starts with `/`. A check with a script has no server steps. |
+| `page($page)` | What the frame loads before the script, rendered for an anonymous visitor. `BrowserPage::Minimal`, the default, loads Drupal core's JavaScript and the anonymous `drupalSettings`. `BrowserPage::Anonymous` loads the full frontend page that an anonymous visitor gets, with the theme, blocks and site-wide scripts. |
+| `data($data)` | A `JsonSerializable` object whose JSON becomes `IntegrationReport.data`. Put only values the script may see, such as a public key. |
+| `serverCall($name, $handler)` | A server call the script can make. The handler takes a `ServerCallRequest` and returns a `ServerCallResponse`. |
+
+A server call handler runs as normal PHP code in a request of the person viewing the report, so it can use secrets, such as a vendor's secret key:
+
+```php
+protected function verifyToken(ServerCallRequest $request): ServerCallResponse {
+  $token = $request->getString('token');
+
+  return ServerCallResponse::create(['valid' => $token !== NULL && $this->vendorClient->verify($token)]);
+}
+```
+
+`ServerCallRequest` reads payload values with `getString()`, `getInt()`, `getBool()` and `has()`. For nested values, use `payload()`. The payload comes from the script, so validate each value. Everything in the `ServerCallResponse` reaches the script, so return results such as `valid`, never secrets. An exception in a handler goes to the site log, and the script gets a generic error.
+
+The report page forwards only the server call names that the check lists. To take any name, implement `ServerCallHandlerInterface` on the integration: its `handleServerCall($check_id, $request)` method then receives every server call that no check lists. [Browser checks](#browser-checks) covers what the script can and can't reach.
 
 ### Results
 
@@ -218,7 +284,7 @@ In 3.x, an integration is a plugin instead of a tagged service, and it defines c
 4. Change the constructor to take `array $configuration, string $plugin_id, mixed $plugin_definition` and then your own services. Pass the first 3 arguments to `parent::__construct()`, and remove the `TranslationInterface` and `RendererInterface` arguments.
 5. Delete the report's entry from the `services.yml` file of your module.
 6. Move the `priority` of the service tag to the `weight` of the attribute, with its sign flipped. In 2.x a higher priority came first, and in 3.x a lower weight comes first.
-7. Replace the `js` URL with a library in the `*.libraries.yml` file of your module, and list the library in `libraries`. For a script on another host, declare it in the library with `type: external`.
+7. Replace the `js` URL with a browser check, as [Write a browser check](#write-a-browser-check) shows. The script reports its steps with `IntegrationReport.step()` and finishes with `IntegrationReport.done()`.
 8. Replace `statusPage()` with `build()`, which returns `['#markup' => $markup]` or another render array.
 9. Replace the `access` key of `info()` with an `access()` method.
 10. Update any code that builds a check URL or reads the page markup. The URL is `/admin/reports/integrations/{integration}/{check}`, and the `data-status-result` and `data-debug-result` attributes hold `{integration}/{check}`.
@@ -279,21 +345,18 @@ A step's message can hold text from the service it checks, such as an error from
 - **Step messages**: the check page renders the step results as an item list, which escapes plain-string messages. The report page accepts the result only from its own origin. Before it inserts the messages, it keeps only list, text and link tags. On those tags, it keeps only the `href`, `title` and `class` attributes. It drops `script`, `style`, `iframe`, `object`, `embed` and form elements with their content, and removes links with a `data:`, `javascript:` or `vbscript:` URL.
 - **Names, labels and time**: inserted as plain text.
 - **Exceptions from steps**: logged with their full text. The page shows a generic failure message, because exception text can hold credentials or response data.
-- **Render array from `build()`**: rendered by Drupal, which filters a plain-string `#markup` with `Xss::filterAdmin()`. The filter removes `script`, `style` and `iframe` elements, `on*` and `style` attributes and `javascript:` URLs. The filter keeps tags such as `img` and `a`, so put text from the service you check in `#plain_text`, or escape it with `Html::escape()`. Drupal outputs a `Markup` object as it is, so wrap only your own markup in `Markup::create()`. To load a script for the integration, use a library.
-- **Scripts from integration libraries**: run on the page as they are. [Scripts from integration libraries](#scripts-from-integration-libraries) covers what a script can do.
+- **Render array from `build()`**: rendered by Drupal, which filters a plain-string `#markup` with `Xss::filterAdmin()`. The filter removes `script`, `style` and `iframe` elements, `on*` and `style` attributes and `javascript:` URLs. The filter keeps tags such as `img` and `a`, so put text from the service you check in `#plain_text`, or escape it with `Html::escape()`. Drupal outputs a `Markup` object as it is, so wrap only your own markup in `Markup::create()`. To run a script, use a browser check.
+- **Browser check scripts**: run in a sandboxed frame, and their step messages show as plain text. [Browser checks](#browser-checks) covers what a script can reach.
 
-### Scripts from integration libraries
+### Browser checks
 
-The browser runs the scripts of an integration library on the report page with the session of the person viewing the report. That person holds the restricted **Access integration report** permission and is usually an administrator. The script can't read the session cookie, because Drupal marks it `HttpOnly`. It can still send requests as that person, such as submitting an administrator form or reading an administrator page.
+A browser check's script runs in an `<iframe>` with `sandbox="allow-scripts"`, so the browser gives the script an opaque origin. The frame's page also sends a `Content-Security-Policy` with the same sandbox, so the page stays sandboxed when someone opens its URL directly.
 
-When a library loads a script from a 3rd-party host, the vendor controls the script. If the vendor or its content delivery network (CDN) is compromised, the changed script runs on the report page, and Integration Report can't detect or filter it.
+The script can't read the report page, your site's cookies or its storage. It can't submit forms, open windows or navigate the report page. Drupal sets the session cookie with `SameSite=Lax` by default, so the browser leaves the cookie off the script's requests to your site. A site that sets `SameSite=None` lets the cookie go with a credentialed request, but CORS still keeps the script from reading your site's responses. The script can load scripts, styles and images from any host and call any host, so a vendor's SDK works as it does on a normal page.
 
-Every page of your site shares 1 origin and 1 session. A script on the report page can do as much as the same script on any other page that a logged-in administrator opens. The report page adds new exposure in 2 cases:
+The frame's page renders for an anonymous visitor. The site first checks that the person viewing the report may see the check. It then renders the page and its `drupalSettings` as the anonymous user.
 
-- Your site loads the script only on the report page.
-- Your site keeps the script away from administrators, for example on administration routes or for administrator roles.
-
-Load scripts from your own codebase, or 3rd-party scripts that your site already loads for logged-in administrators.
+The report page accepts a message only from the frame of its own check, and takes the check from that frame, never from the message. It forwards a server call only when the check lists its name, or when the integration implements `ServerCallHandlerInterface`. It sends the call with the viewer's session and a CSRF token. The site runs the handler only after it checks the permission, and the access of the integration and the check.
 
 ---
 _This repository was created using the [Eddy](https://github.com/drevops/eddy) project template_
