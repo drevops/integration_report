@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\integration_report\Unit\Result;
 
+use Drupal\Component\Render\MarkupInterface;
 use Drupal\Core\Render\Markup;
 use Drupal\integration_report\Result\CheckResult;
 use Drupal\integration_report\Result\IntegrationResult;
@@ -107,32 +108,39 @@ class ResultTest extends UnitTestCase {
    *   The expected status.
    * @param int $expected_time
    *   The expected total time.
+   * @param string|null $expected_failed_step
+   *   The ID of the expected failed step, or NULL for none.
    */
   #[DataProvider('dataProviderCheckResult')]
-  public function testCheckResult(array $step_results, int $slow_after, ResultStatus $expected_status, int $expected_time): void {
+  public function testCheckResult(array $step_results, int $slow_after, ResultStatus $expected_status, int $expected_time, ?string $expected_failed_step): void {
     $result = new CheckResult('api', $step_results, $slow_after);
 
     $this->assertSame('api', $result->checkId);
+    $this->assertSame('', $result->label);
     $this->assertSame($step_results, $result->stepResults);
     $this->assertSame($expected_status, $result->status());
     $this->assertSame($expected_time, $result->time());
+    $this->assertSame($step_results !== [], $result->ran());
+    $this->assertSame($expected_failed_step, $result->failedStep()?->stepId);
   }
 
   /**
    * Data provider for testCheckResult().
    *
-   * @return array<string, array{list<\Drupal\integration_report\Result\StepResult>, int, \Drupal\integration_report\Result\ResultStatus, int}>
-   *   Step results, the slow threshold, the expected status and time.
+   * @return array<string, array{list<\Drupal\integration_report\Result\StepResult>, int, \Drupal\integration_report\Result\ResultStatus, int, string|null}>
+   *   Step results, the slow threshold, the expected status, time and failed
+   *   step ID.
    */
   public static function dataProviderCheckResult(): array {
     return [
-      'no steps' => [[], 100, ResultStatus::Pass, 0],
-      'all pass' => [[StepResult::pass()->forStep('a', 'A', 30), StepResult::pass()->forStep('b', 'B', 20)], 100, ResultStatus::Pass, 50],
-      'just under slow' => [[StepResult::pass()->forStep('a', 'A', 99)], 100, ResultStatus::Pass, 99],
-      'at slow threshold' => [[StepResult::pass()->forStep('a', 'A', 60), StepResult::pass()->forStep('b', 'B', 40)], 100, ResultStatus::Slow, 100],
-      'failed step' => [[StepResult::pass()->forStep('a', 'A', 1), StepResult::fail()->forStep('b', 'B', 1), StepResult::skipped()->forStep('c', 'C', 0)], 100, ResultStatus::Fail, 2],
-      'failed and slow' => [[StepResult::fail()->forStep('a', 'A', 500)], 100, ResultStatus::Fail, 500],
-      'skipped by the step' => [[StepResult::skipped()->forStep('a', 'A', 1)], 100, ResultStatus::Pass, 1],
+      'not run' => [[], 100, ResultStatus::Skipped, 0, NULL],
+      'all pass' => [[StepResult::pass()->forStep('a', 'A', 30), StepResult::pass()->forStep('b', 'B', 20)], 100, ResultStatus::Pass, 50, NULL],
+      'just under slow' => [[StepResult::pass()->forStep('a', 'A', 99)], 100, ResultStatus::Pass, 99, NULL],
+      'at slow threshold' => [[StepResult::pass()->forStep('a', 'A', 60), StepResult::pass()->forStep('b', 'B', 40)], 100, ResultStatus::Slow, 100, NULL],
+      'failed step' => [[StepResult::pass()->forStep('a', 'A', 1), StepResult::fail()->forStep('b', 'B', 1), StepResult::skipped()->forStep('c', 'C', 0)], 100, ResultStatus::Fail, 2, 'b'],
+      'first of 2 failures' => [[StepResult::fail()->forStep('a', 'A', 1), StepResult::fail()->forStep('b', 'B', 1)], 100, ResultStatus::Fail, 2, 'a'],
+      'failed and slow' => [[StepResult::fail()->forStep('a', 'A', 500)], 100, ResultStatus::Fail, 500, 'a'],
+      'skipped by the step' => [[StepResult::skipped()->forStep('a', 'A', 1)], 100, ResultStatus::Pass, 1, NULL],
     ];
   }
 
@@ -140,18 +148,52 @@ class ResultTest extends UnitTestCase {
    * Test that IntegrationResult reports the worst check status.
    */
   public function testIntegrationResult(): void {
-    $pass = new CheckResult('api', [StepResult::pass()->forStep('a', 'A', 1)], 100);
+    $pass = new CheckResult('api', [StepResult::pass()->forStep('a', 'A', 1)], 100, 'API');
     $slow = new CheckResult('webhooks', [StepResult::pass()->forStep('a', 'A', 200)], 100);
     $fail = new CheckResult('checkout', [StepResult::fail()->forStep('a', 'A', 1)], 100);
+    $not_run = new CheckResult('browser', [], 100);
 
+    $this->assertSame('API', $pass->label);
     $this->assertSame(ResultStatus::Pass, (new IntegrationResult('stripe', []))->status());
     $this->assertSame(ResultStatus::Pass, (new IntegrationResult('stripe', [$pass]))->status());
-    $this->assertSame(ResultStatus::Slow, (new IntegrationResult('stripe', [$pass, $slow]))->status());
+    $this->assertSame(ResultStatus::Skipped, (new IntegrationResult('stripe', [$pass, $not_run]))->status());
+    $this->assertSame(ResultStatus::Slow, (new IntegrationResult('stripe', [$pass, $slow, $not_run]))->status());
 
-    $result = new IntegrationResult('stripe', [$pass, $fail, $slow]);
+    $result = new IntegrationResult('stripe', [$pass, $fail, $slow], 'Stripe');
     $this->assertSame('stripe', $result->integrationId);
+    $this->assertSame('Stripe', $result->label);
     $this->assertSame([$pass, $fail, $slow], $result->checkResults);
     $this->assertSame(ResultStatus::Fail, $result->status());
+    $this->assertSame('', (new IntegrationResult('stripe', []))->label);
+  }
+
+  /**
+   * Test that plainMessage() returns the message as plain text.
+   *
+   * @param string|\Drupal\Component\Render\MarkupInterface|null $message
+   *   The message.
+   * @param string $expected
+   *   The expected plain text.
+   */
+  #[DataProvider('dataProviderPlainMessage')]
+  public function testPlainMessage(string|MarkupInterface|null $message, string $expected): void {
+    $this->assertSame($expected, StepResult::fail($message)->plainMessage());
+  }
+
+  /**
+   * Data provider for testPlainMessage().
+   *
+   * @return array<string, array{string|\Drupal\Component\Render\MarkupInterface|null, string}>
+   *   The message and the expected plain text.
+   */
+  public static function dataProviderPlainMessage(): array {
+    return [
+      'none' => [NULL, ''],
+      'empty' => ['', ''],
+      'string stays as is' => ['1 < 2 & <b>bold</b>', '1 < 2 & <b>bold</b>'],
+      'markup loses tags' => [Markup::create('<em>Denied</em> &amp; logged'), 'Denied & logged'],
+      'markup is trimmed' => [Markup::create(' <p>Text</p> '), 'Text'],
+    ];
   }
 
 }

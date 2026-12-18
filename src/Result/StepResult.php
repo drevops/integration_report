@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\integration_report\Result;
 
 use Drupal\Component\Render\MarkupInterface;
+use Drupal\Component\Render\PlainTextOutput;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 
 /**
@@ -92,6 +93,20 @@ final readonly class StepResult {
    */
   public function passed(): bool {
     return $this->status === ResultStatus::Pass;
+  }
+
+  /**
+   * Returns the message as plain text, or an empty string when there is none.
+   *
+   * A string message is already plain text. Markup has its tags removed and
+   * its entities decoded.
+   */
+  public function plainMessage(): string {
+    if ($this->message instanceof MarkupInterface) {
+      return trim(PlainTextOutput::renderFromHtml((string) $this->message));
+    }
+
+    return $this->message ?? '';
   }
 
 }

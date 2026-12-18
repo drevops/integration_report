@@ -87,6 +87,23 @@ class CheckRunnerTest extends UnitTestCase {
   }
 
   /**
+   * Test that the result carries the check label and a given HTTP client.
+   */
+  public function testLabelAndHttpClient(): void {
+    $client = $this->createMock(ClientInterface::class);
+    $step = new CallbackStep('client', 'Client', function (StepContext $context) use ($client): StepResult {
+      $this->assertSame($client, $context->http());
+
+      return StepResult::pass();
+    });
+
+    $result = $this->createRunner()->run(new CheckDefinition('payments', 'Payments', '', [$step]), $client);
+
+    $this->assertSame('Payments', $result->label);
+    $this->assertSame(ResultStatus::Pass, $result->status());
+  }
+
+  /**
    * Test that steps after a failure are skipped and don't run.
    */
   public function testSkipsStepsAfterFailure(): void {

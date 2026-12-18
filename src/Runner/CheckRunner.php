@@ -40,8 +40,8 @@ class CheckRunner implements CheckRunnerInterface {
   /**
    * {@inheritdoc}
    */
-  public function run(CheckDefinition $check): CheckResult {
-    $context = new StepContext($this->httpClient);
+  public function run(CheckDefinition $check, ?ClientInterface $http_client = NULL): CheckResult {
+    $context = new StepContext($http_client ?? $this->httpClient);
     $results = [];
     $failed = FALSE;
 
@@ -52,7 +52,7 @@ class CheckRunner implements CheckRunnerInterface {
       $results[] = $result;
     }
 
-    return new CheckResult($check->id, $results, $check->slowAfter);
+    return new CheckResult($check->id, $results, $check->slowAfter, $check->label);
   }
 
   /**

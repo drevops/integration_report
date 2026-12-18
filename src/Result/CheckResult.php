@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Drupal\integration_report\Result;
 
+use Drupal\Core\StringTranslation\TranslatableMarkup;
+
 /**
  * The result of 1 check: the results of its steps, in order.
  */
@@ -15,30 +17,57 @@ final readonly class CheckResult {
    * @param string $checkId
    *   The ID of the check.
    * @param list<\Drupal\integration_report\Result\StepResult> $stepResults
-   *   The results of the steps, in the order the steps ran.
+   *   The results of the steps, in the order the steps ran. Empty when the
+   *   check did not run.
    * @param int $slowAfter
    *   The time in milliseconds from which a passing check counts as slow.
+   * @param string|\Drupal\Core\StringTranslation\TranslatableMarkup $label
+   *   The label of the check.
    */
   public function __construct(
     public string $checkId,
     public array $stepResults,
     public int $slowAfter,
+    public string|TranslatableMarkup $label = '',
   ) {}
 
   /**
    * Returns the status of the check.
    *
-   * A failed step fails the check. Otherwise the check is slow when its
-   * steps together took at least the slow threshold.
+   * A check without step results did not run, so it is Skipped. A failed step
+   * fails the check. Otherwise the check is slow when its steps together took
+   * at least the slow threshold.
    */
   public function status(): ResultStatus {
-    foreach ($this->stepResults as $step_result) {
-      if ($step_result->status === ResultStatus::Fail) {
-        return ResultStatus::Fail;
-      }
+    if (!$this->ran()) {
+      return ResultStatus::Skipped;
+    }
+
+    if ($this->failedStep() instanceof StepResult) {
+      return ResultStatus::Fail;
     }
 
     return $this->time() >= $this->slowAfter ? ResultStatus::Slow : ResultStatus::Pass;
+  }
+
+  /**
+   * Returns whether the check ran, which is when it has step results.
+   */
+  public function ran(): bool {
+    return $this->stepResults !== [];
+  }
+
+  /**
+   * Returns the result of the step that failed, or NULL when none failed.
+   */
+  public function failedStep(): ?StepResult {
+    foreach ($this->stepResults as $step_result) {
+      if ($step_result->status === ResultStatus::Fail) {
+        return $step_result;
+      }
+    }
+
+    return NULL;
   }
 
   /**

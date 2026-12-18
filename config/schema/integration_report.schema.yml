@@ -1,0 +1,31 @@
+integration_report.settings:
+  type: config_object
+  label: 'Integration Report settings'
+  mapping:
+    interval:
+      type: integer
+      label: 'Seconds between scheduled runs, or 0 to turn scheduled runs off'
+      constraints:
+        Range:
+          min: 0
+    include:
+      type: sequence
+      label: 'Integrations and checks that scheduled runs include, or empty for all'
+      sequence:
+        type: string
+        label: 'An integration plugin ID, or an integration plugin ID and a check ID joined by "/"'
+    step_timeout:
+      type: integer
+      label: 'Seconds that a request of a step may take in a scheduled run'
+      constraints:
+        Range:
+          min: 1
+    recipients:
+      type: sequence
+      label: 'Email addresses that get a notification when a check starts failing or recovers'
+      sequence:
+        type: email
+        label: 'Email address'
+    digest:
+      type: boolean
+      label: 'Whether a notification also lists every other check that is still failing'
