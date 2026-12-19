@@ -149,7 +149,7 @@ To add a report that checks an API endpoint from your module `my_module`:
 The array that `info()` returns takes 6 keys:
 
 <details>
-<summary>Show the keys of the <code>info()</code> array</summary>
+<summary>Show each key, its default and what it does</summary>
 
 | Key | Default | Description |
 |---|---|---|
@@ -208,7 +208,7 @@ Every page of the module requires the **Access integration report** permission. 
 A report's messages can hold text from the service it checks, such as an error from an API response. The page treats each part of a report's output as follows:
 
 <details>
-<summary>Show the 4 parts of a report's output and how the page treats each</summary>
+<summary>Show how the page treats <code>callback()</code> messages, <code>statusPage()</code> markup and <code>js</code> scripts</summary>
 
 - **Messages from `callback()`**: the callback page renders them as an item list, which escapes plain strings. The report page accepts the result only from its own origin. Before it inserts the messages, it keeps only list, text and link tags. On those tags, it keeps only the `href`, `title` and `class` attributes. It drops `script`, `style`, `iframe`, `object`, `embed` and form elements with their content, and removes links with a `data:`, `javascript:` or `vbscript:` URL.
 - **Report name and response time**: inserted as plain text.
@@ -222,7 +222,7 @@ A report's messages can hold text from the service it checks, such as an error f
 Point `js` at a file in your own codebase, or at a 3rd-party script that your site already loads for logged-in administrators.
 
 <details>
-<summary>Show what a <code>js</code> script can do on the report page</summary>
+<summary>Show the risks of a <code>js</code> script on the report page</summary>
 
 The browser runs the `js` script on the report page with the session of the person viewing the report. That person holds the restricted **Access integration report** permission and is usually an administrator. The script can't read the session cookie, because Drupal marks it `HttpOnly`. It can still send requests as that person, such as submitting an administrator form or reading an administrator page.
 
