@@ -29,6 +29,21 @@
 
 **Integration Report** checks the 3rd-party services your Drupal site calls and shows every result on 1 page. It's for developers and site maintainers whose sites depend on outside APIs. You write an integration plugin for each service, and define its checks and their steps. The page shows each check's result, time and step results. You can also write an integration for a module that has no status page of its own.
 
+- [Features](#features)
+- [Installation](#installation)
+- [Post-installation](#post-installation)
+- [Usage](#usage)
+  - [Live and scheduled checks](#live-and-scheduled-checks)
+  - [Add an integration](#add-an-integration)
+  - [Write steps](#write-steps)
+  - [Write a browser check](#write-a-browser-check)
+  - [Results](#results)
+  - [Scheduled runs and notifications](#scheduled-runs-and-notifications)
+  - [Upgrade from 2.x](#upgrade-from-2x)
+- [Community documentation](#community-documentation)
+- [Contributing](#contributing)
+- [Security](#security)
+
 ## Features
 
 - **All checks on 1 page** - **Reports > Integration report**, at `/admin/reports/integrations`, groups the checks under their integrations and runs a check again on request.
@@ -67,6 +82,15 @@ The report page is built from 3 levels:
 | Integration | 1 outside system your site depends on, defined by 1 plugin class | Stripe | A heading with the worst result of its checks |
 | Check | 1 part of the integration that can break on its own | Payments API | A row under the heading, with a result and the time |
 | Step | 1 test inside a check, with 1 result | API answers with HTTP 200 | A line in the expanded row, with its result, time and message |
+
+### Live and scheduled checks
+
+A check runs in 1 or both of 2 ways:
+
+- **Live checks** run each time someone opens or reloads the report page, so the page shows the current state of each service. Browser checks run only live, because they need a browser.
+- **Scheduled checks** run on cron at the interval you set. The site stores each last result and emails you when a check starts failing or recovers, so you hear about an outage without opening the page.
+
+Every check runs both ways by default. Scheduled runs stay off until you set an interval, as [Scheduled runs and notifications](#scheduled-runs-and-notifications) describes. To run a check that's slow, uses API quota or is rate-limited on the schedule only, call `runOn()`, as [Choose when a check runs](#choose-when-a-check-runs) describes. `runOn()` also makes a check live only.
 
 ### Add an integration
 
@@ -139,7 +163,32 @@ The 2 HTTP steps fail with a message when the site can't connect to the URL.
 
 Its messages name only the host and port.
 
+For a step of your own, pass a method to `CallbackStep`. The method receives a `StepContext`, which holds the site's HTTP client and the results of the earlier steps of the check. A step passes a value on with `StepResult::pass($message, $value)`, and a later step reads it with `$context->value('step_id')`:
+
+```php
+$integration->check('orders', $this->t('Orders'))
+  ->step(new HttpStatusStep('list', $this->t('Order list answers'), 'https://api.example.com/orders'))
+  ->step(new CallbackStep('count', $this->t('Order list is not empty'), $this->checkOrderCount(...)));
+```
+
+```php
+protected function checkOrderCount(StepContext $context): StepResult {
+  $orders = json_decode((string) $context->value('list')->getBody(), TRUE);
+
+  return $orders === [] ? StepResult::fail($this->t('The order list is empty.')) : StepResult::pass($this->t('@count orders.', ['@count' => count($orders)]));
+}
+```
+
+`HttpStatusStep` passes on the response as its value, so the `count` step reads the response of the `list` step.
+
+For a step that several integrations reuse, extend `StepBase`. For a reusable step that checks 1 response, extend `HttpStepBase` and implement `evaluate()`.
+
+When a step throws an exception, the page logs it and shows the step as failed with a generic message. Exception text can hold credentials, so it stays in the log.
+
 #### Add a certificate check
+
+<details>
+<summary>Show the arguments of <code>CertificateExpiryStep</code>, an example and its time limits</summary>
 
 `CertificateExpiryStep` runs only in the checks you add it to. In your integration's `define()`, pass it to `step()` as you would any other step. Its constructor takes the following arguments:
 
@@ -166,7 +215,12 @@ A failed step skips the steps after it in the same check. Give the certificate s
 
 The step opens its own TLS connection, so the step time limit of scheduled runs doesn't apply to it. Each connection can take up to 10 seconds. When the verified connection fails, `CertificateExpiryStep` connects a second time without verification to read the date of an expired certificate.
 
+</details>
+
 #### Read the certificate another way
+
+<details>
+<summary>Show how to pass your own certificate reader or a shorter time limit</summary>
 
 To read the certificate through a proxy or with a different time limit, pass your own reader as `reader`. A reader implements `CertificateReaderInterface`. Its `read($host, $port)` method returns a `Certificate` with the expiry timestamp and whether the certificate is trusted, or throws `CertificateReadException`. For a shorter time limit alone, pass the shipped reader with the seconds that each connection can take:
 
@@ -176,31 +230,14 @@ new CertificateExpiryStep('expiry', $this->t('Certificate is valid'), host: 'api
 
 An integration plugin autowires its constructor, so it can take a reader service of your own and pass it to each step it adds.
 
-For a step of your own, pass a method to `CallbackStep`. The method receives a `StepContext`, which holds the site's HTTP client and the results of the earlier steps of the check. A step passes a value on with `StepResult::pass($message, $value)`, and a later step reads it with `$context->value('step_id')`:
-
-```php
-$integration->check('orders', $this->t('Orders'))
-  ->step(new HttpStatusStep('list', $this->t('Order list answers'), 'https://api.example.com/orders'))
-  ->step(new CallbackStep('count', $this->t('Order list is not empty'), $this->checkOrderCount(...)));
-```
-
-```php
-protected function checkOrderCount(StepContext $context): StepResult {
-  $orders = json_decode((string) $context->value('list')->getBody(), TRUE);
-
-  return $orders === [] ? StepResult::fail($this->t('The order list is empty.')) : StepResult::pass($this->t('@count orders.', ['@count' => count($orders)]));
-}
-```
-
-`HttpStatusStep` passes on the response as its value, so the `count` step reads the response of the `list` step.
-
-For a step that several integrations reuse, extend `StepBase`. For a reusable step that checks 1 response, extend `HttpStepBase` and implement `evaluate()`.
-
-When a step throws an exception, the page logs it and shows the step as failed with a generic message. Exception text can hold credentials, so it stays in the log.
+</details>
 
 ### Integration settings
 
-The `#[Integration]` attribute takes the following properties:
+The `#[Integration]` attribute takes 6 properties:
+
+<details>
+<summary>Show each property, its default and what it does</summary>
 
 | Property | Default | Description |
 |---|---|---|
@@ -210,6 +247,8 @@ The `#[Integration]` attribute takes the following properties:
 | `weight` | `0` | The order on the page. Lower weights come first, and integrations with the same weight sort by label. |
 | `https` | `NULL` | If `TRUE`, the check `<iframe>` URLs use HTTPS. If `FALSE`, they use HTTP. If `NULL`, they use the protocol of the report page. |
 | `deriver` | None | A deriver class that makes several integrations from 1 class, such as 1 integration per configured endpoint. |
+
+</details>
 
 An integration implements `define()` and can also override the following methods:
 
@@ -239,9 +278,9 @@ A check has server steps or a browser script, never both. Check and step IDs and
 
 ### Choose when a check runs
 
-The report page runs each check every time someone opens or reloads it, and scheduled runs run it too. A check that's slow, uses API quota or is rate-limited can run on the schedule only. Pass 1 of the 3 cases of `Drupal\integration_report\Definition\RunOn` to `runOn()`:
+Pass 1 of the 3 cases of `Drupal\integration_report\Definition\RunOn` to `runOn()`:
 
-| Case | Page load | Scheduled runs |
+| Case | Live, on page load | Scheduled runs |
 |---|---|---|
 | `RunOn::Both` | Runs the check | Run the check |
 | `RunOn::Page` | Runs the check | Leave the check out, and the settings form doesn't offer it |
@@ -289,7 +328,10 @@ The script reports its steps through the `IntegrationReport` object:
 })(window);
 ```
 
-`IntegrationReport` has the following members:
+`IntegrationReport` has 4 members:
+
+<details>
+<summary>Show <code>data</code>, <code>step()</code>, <code>serverCall()</code> and <code>done()</code></summary>
 
 | Member | Description |
 |---|---|
@@ -298,9 +340,14 @@ The script reports its steps through the `IntegrationReport` object:
 | `serverCall(name, payload)` | Asks the site to run a server call of the check, and resolves with its answer. Rejects with the error when the call fails. |
 | `done()` | Reports that the check has finished. Call it after the last step. |
 
+</details>
+
 A check that doesn't call `done()` within 30 seconds fails, and so does a script that throws an error outside a step or fails to load. Step messages show as plain text.
 
-The check's PHP sets up the script with the following builder methods:
+The check's PHP sets up the script with 4 builder methods:
+
+<details>
+<summary>Show <code>browser()</code>, <code>page()</code>, <code>data()</code> and <code>serverCall()</code></summary>
 
 | Method | Description |
 |---|---|
@@ -308,6 +355,8 @@ The check's PHP sets up the script with the following builder methods:
 | `page($page)` | What the frame loads before the script, rendered for an anonymous visitor. `BrowserPage::Minimal`, the default, loads Drupal core's JavaScript and the anonymous `drupalSettings`. `BrowserPage::Anonymous` loads the full frontend page that an anonymous visitor gets, with the theme, blocks and site-wide scripts. |
 | `data($data)` | A `JsonSerializable` object whose JSON becomes `IntegrationReport.data`. Put only values the script may see, such as a public key. |
 | `serverCall($name, $handler)` | A server call the script can make. The handler takes a `ServerCallRequest` and returns a `ServerCallResponse`. |
+
+</details>
 
 A server call handler runs as normal PHP code in a request of the person viewing the report, so it can use secrets, such as a vendor's secret key:
 
@@ -349,13 +398,13 @@ To show or hide what's under a heading or a row, click it or focus it and press 
 
 To run a check again without reloading the page, click its **Run again** button. The **Run again** button of an integration runs all its checks. Each button stays disabled while its checks run.
 
-A check that a [scheduled run](#scheduled-runs-and-notifications) ran also shows its last result when you expand it, such as **Last scheduled run: FAIL, 15 minutes ago. Token check: The site rejected the token.** A page-only check hides this line.
+A check that a [scheduled run](#scheduled-runs-and-notifications) ran also shows its last result when you expand it, such as **Last scheduled run: FAIL, 15 minutes ago. Token check: The site rejected the token.** A live-only check hides this line.
 
 ### Scheduled runs and notifications
 
 The report page runs the checks only while someone has it open. A scheduled run checks them on cron, so you hear about an outage without opening the page. Each scheduled run does the following:
 
-- Runs the server steps of every included check whose integration and check have access. Browser checks need a browser, so the run lists them as **Not run**. The run leaves out [page-only checks](#choose-when-a-check-runs).
+- Runs the server steps of every included check whose integration and check have access. Browser checks need a browser, so the run lists them as **Not run**. The run leaves out [live-only checks](#choose-when-a-check-runs).
 - Holds a lock, so 2 runs can't overlap.
 - Stores the last result of each check with its time.
 - Compares each new result with the stored one, and sends a notification when a check starts failing or recovers. A slow check counts as passing.
@@ -368,7 +417,10 @@ To change the settings, open **Configuration > System > Integration report** at 
 
 ![The scheduled run settings form, set to run every hour and email 2 recipients](.github/assets/screenshot-settings.png)
 
-The `integration_report.settings` config holds the following settings:
+The `integration_report.settings` config holds 5 settings:
+
+<details>
+<summary>Show <code>interval</code>, <code>include</code>, <code>step_timeout</code>, <code>recipients</code> and <code>digest</code></summary>
 
 | Setting | Default | Description |
 |---|---|---|
@@ -377,6 +429,8 @@ The `integration_report.settings` config holds the following settings:
 | `step_timeout` | `10` | Seconds that a request of a step can take in a scheduled run. |
 | `recipients` | `[]` | Email addresses that get the notifications. Each address gets its own email. |
 | `digest` | `false` | If `true`, each notification also lists every other check that is still failing. If `false`, it lists only the checks that changed. |
+
+</details>
 
 To run every check each hour and email 2 people from the command line:
 
@@ -410,6 +464,9 @@ drush ir:run --format=json
 
 To see which checks the schedule runs and how they went, open the **Scheduled runs** tab of the report page at `/admin/reports/integrations/scheduled-runs`. The tab needs the **Access integration report** permission, as the report page does.
 
+<details>
+<summary>Show the tab, its columns and the services behind it</summary>
+
 ![The Scheduled runs tab with 1 failing and 1 passing check, and a browser check that the schedule doesn't run](.github/assets/screenshot-scheduled-runs.png)
 
 The summary at the top lists the interval, the time of the last run and when the next run is due. The last run includes runs that `integration-report:run` starts. Cron starts the next run on its first run after that time. While a run holds the lock, the summary says that a run is in progress.
@@ -419,11 +476,13 @@ The table has a row for each check that you can see on the report page. A row sh
 | Scheduled | When |
 |---|---|
 | **Yes** | Scheduled runs run the server steps of the check. |
-| **No, runs only on the report page** | The check is [page-only](#choose-when-a-check-runs). The row hides a result from before the check became page-only. |
+| **No, runs only on the report page** | The check is [live-only](#choose-when-a-check-runs). The row hides a result from before the check became live-only. |
 | **No, not selected in the settings** | The `include` setting leaves the check out. The row keeps the result from when the check was included. |
 | **No, a browser check needs a browser** | The check is a browser check. |
 
 To read the last result of a check in your own code, call `get('my_module_api', 'health')` on the `Drupal\integration_report\Storage\ResultStoreInterface` service. `getAll()` returns the last result of every check. The `Drupal\integration_report\Schedule\ScheduledRunnerInterface` service returns the data of the tab. `getInterval()`, `getLastRun()`, `getNextRun()` and `isRunning()` describe the schedule. `getCheckSchedule()` returns whether scheduled runs run a check, as a `CheckSchedule` case.
+
+</details>
 
 To send notifications to another channel, such as a chat service, implement `NotifierInterface` and tag the service `integration_report.notifier`. [integration_report.api.php](integration_report.api.php) has an example.
 
@@ -436,6 +495,9 @@ To send notifications to another channel, such as a chat service, implement `Not
 ### Upgrade from 2.x
 
 In 3.x, an integration is a plugin instead of a tagged service, and it defines checks and steps instead of a `callback()` method. 3.x requires Drupal 11.5 or newer, which autowires plugin constructors. To move a 2.x report:
+
+<details>
+<summary>Show the 10 upgrade steps and a 2.x report before and after the move</summary>
 
 1. Move the class into `src/Plugin/Integration/`, change its namespace to `Drupal\my_module\Plugin\Integration`, and extend `IntegrationBase`.
 2. Replace `info()` with an `#[Integration]` attribute. Add an `id`, rename `name` to `label` and `secure_callback` to `https`, and remove `use_callback`.
@@ -487,6 +549,8 @@ class MyApiIntegration extends IntegrationBase {
 }
 ```
 
+</details>
+
 ## Additional requirements
 
 None.
@@ -520,6 +584,9 @@ The report page and its check URLs require the **Access integration report** per
 
 A step's message can hold text from the service it checks, such as an error from an API response. The page treats each part of an integration's output as follows:
 
+<details>
+<summary>Show how the page treats step messages, exceptions, <code>build()</code> output, browser scripts and notification emails</summary>
+
 - **Step messages**: the check page renders the step results as an item list, which escapes plain-string messages. The report page accepts the result only from its own origin. Before it inserts the messages, it keeps only list, text and link tags. On those tags, it keeps only the `href`, `title` and `class` attributes. It drops `script`, `style`, `iframe`, `object`, `embed` and form elements with their content, and removes links with a `data:`, `javascript:` or `vbscript:` URL.
 - **Names, labels and time**: inserted as plain text.
 - **Exceptions from steps**: logged with their full text. The page shows a generic failure message, because exception text can hold credentials or response data.
@@ -528,7 +595,12 @@ A step's message can hold text from the service it checks, such as an error from
 - **Notification emails and stored results**: hold step messages as plain text, with the tags removed from markup. A notification shows each recipient which checks fail and why, so list only people who may see the report page.
 - **Report link in notification emails**: takes its host from the request that runs cron. Set `trusted_host_patterns` in `settings.php`, or run cron with `drush --uri=https://example.com cron`, so a forged `Host` header can't change the link.
 
+</details>
+
 ### Browser checks
+
+<details>
+<summary>Show what a browser check's script can and can't reach</summary>
 
 A browser check's script runs in an `<iframe>` with `sandbox="allow-scripts"`, so the browser gives the script an opaque origin. The frame's page also sends a `Content-Security-Policy` with the same sandbox, so the page stays sandboxed when someone opens its URL directly.
 
@@ -537,6 +609,8 @@ The script can't read the report page, your site's cookies or its storage. It ca
 The frame's page renders for an anonymous visitor. The site first checks that the person viewing the report may see the check. It then renders the page and its `drupalSettings` as the anonymous user.
 
 The report page accepts a message only from the frame of its own check, and takes the check from that frame, never from the message. It forwards a server call only when the check lists its name, or when the integration implements `ServerCallHandlerInterface`. It sends the call with the viewer's session and a CSRF token. The site runs the handler only after it checks the permission, and the access of the integration and the check.
+
+</details>
 
 Report a vulnerability privately, as [SECURITY.md](SECURITY.md) describes.
 
