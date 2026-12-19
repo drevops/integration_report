@@ -6,6 +6,14 @@ integration_report.overview:
   requirements:
     _permission: 'access integration report'
 
+integration_report.scheduled_runs:
+  path: '/admin/reports/integrations/scheduled-runs'
+  defaults:
+    _controller: '\Drupal\integration_report\Controller\ScheduledRunsController::page'
+    _title: 'Scheduled runs'
+  requirements:
+    _permission: 'access integration report'
+
 integration_report.settings:
   path: '/admin/config/system/integration-report'
   defaults:

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Drupal\integration_report\Result;
 
+use Drupal\Core\StringTranslation\TranslatableMarkup;
+
 /**
  * Status of a step, a check or an integration.
  *
@@ -44,6 +46,18 @@ enum ResultStatus: string {
    */
   public function rank(): int {
     return (int) array_search($this, self::cases(), TRUE);
+  }
+
+  /**
+   * Returns the text of the status of a check on the admin pages.
+   */
+  public function label(): TranslatableMarkup {
+    return match ($this) {
+      self::Pass => new TranslatableMarkup('OK'),
+      self::Slow => new TranslatableMarkup('SLOW'),
+      self::Fail => new TranslatableMarkup('FAIL'),
+      self::Skipped => new TranslatableMarkup('Not run'),
+    };
   }
 
 }

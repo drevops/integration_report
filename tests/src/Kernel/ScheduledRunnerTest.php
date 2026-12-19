@@ -7,10 +7,13 @@ namespace Drupal\Tests\integration_report\Kernel;
 use Drupal\Core\Http\ClientFactory;
 use Drupal\Core\Lock\LockBackendInterface;
 use Drupal\Core\Test\AssertMailTrait;
+use Drupal\integration_report\Definition\CheckDefinition;
+use Drupal\integration_report\IntegrationPluginManagerInterface;
 use Drupal\integration_report\Report\Report;
 use Drupal\integration_report\Report\ReportedCheck;
 use Drupal\integration_report\Result\ResultStatus;
 use Drupal\integration_report\Result\StepResult;
+use Drupal\integration_report\Schedule\CheckSchedule;
 use Drupal\integration_report\Schedule\RunInProgressException;
 use Drupal\integration_report\Schedule\ScheduledRunner;
 use Drupal\integration_report\Schedule\ScheduledRunnerInterface;
@@ -353,6 +356,122 @@ class ScheduledRunnerTest extends KernelTestBase {
 
     $state->set(ScheduledRunner::LAST_RUN_KEY, $request_time - 3600);
     $this->assertInstanceOf(Report::class, $this->runner()->runIfDue());
+  }
+
+  /**
+   * Test the interval, the last run and the next run.
+   *
+   * @param mixed $interval
+   *   The 'interval' setting.
+   * @param mixed $last_run
+   *   The last run state value, in seconds before the request time, or a
+   *   value that is not an integer.
+   * @param int $expected_interval
+   *   The expected interval.
+   * @param int|null $expected_last_run
+   *   The expected last run, in seconds before the request time, or NULL.
+   * @param int|null $expected_next_run
+   *   The expected next run, in seconds after the request time, or NULL.
+   */
+  #[DataProvider('dataProviderScheduleTimes')]
+  public function testScheduleTimes(mixed $interval, mixed $last_run, int $expected_interval, ?int $expected_last_run, ?int $expected_next_run): void {
+    $request_time = $this->container->get('datetime.time')->getRequestTime();
+    $this->config('integration_report.settings')->set('interval', $interval)->save();
+    $this->container->get('state')->set(ScheduledRunner::LAST_RUN_KEY, is_int($last_run) ? $request_time - $last_run : $last_run);
+
+    $this->assertSame($expected_interval, $this->runner()->getInterval());
+    $this->assertSame($expected_last_run === NULL ? NULL : $request_time - $expected_last_run, $this->runner()->getLastRun());
+    $this->assertSame($expected_next_run === NULL ? NULL : $request_time + $expected_next_run, $this->runner()->getNextRun());
+  }
+
+  /**
+   * Data provider for testScheduleTimes().
+   *
+   * @return array<string, array{mixed, mixed, int, int|null, int|null}>
+   *   The interval and last run, and the expected interval, last run and next
+   *   run.
+   */
+  public static function dataProviderScheduleTimes(): array {
+    return [
+      'off, never run' => [0, NULL, 0, NULL, NULL],
+      'off, has run' => [0, 600, 0, 600, NULL],
+      'negative interval is off' => [-60, NULL, 0, NULL, NULL],
+      'on, never run is due now' => [3600, NULL, 3600, NULL, 0],
+      'on, invalid last run is due now' => [3600, 'yesterday', 3600, NULL, 0],
+      'on, not yet due' => [3600, 600, 3600, 600, 3000],
+      'on, overdue' => [3600, 7200, 3600, 7200, -3600],
+    ];
+  }
+
+  /**
+   * Test that isRunning() follows the lock of the runs.
+   *
+   * @param bool $available
+   *   Whether the lock backend reports the lock as available.
+   */
+  #[DataProvider('dataProviderIsRunning')]
+  public function testIsRunning(bool $available): void {
+    $lock = $this->createMock(LockBackendInterface::class);
+    $lock->expects($this->once())->method('lockMayBeAvailable')->with(ScheduledRunner::LOCK_NAME)->willReturn($available);
+    $this->container->set('lock', $lock);
+
+    $this->assertSame(!$available, $this->runner()->isRunning());
+  }
+
+  /**
+   * Data provider for testIsRunning().
+   *
+   * @return array<string, array{bool}>
+   *   Whether the lock is available.
+   */
+  public static function dataProviderIsRunning(): array {
+    return [
+      'lock available' => [TRUE],
+      'lock held' => [FALSE],
+    ];
+  }
+
+  /**
+   * Test whether scheduled runs run a check, and why not.
+   *
+   * @param array<string, mixed> $payload
+   *   The payload of the payload test integration.
+   * @param list<string> $include
+   *   The 'include' setting.
+   * @param string $check_id
+   *   The ID of the check of the payload test integration.
+   * @param \Drupal\integration_report\Schedule\CheckSchedule $expected
+   *   The expected schedule.
+   */
+  #[DataProvider('dataProviderCheckSchedule')]
+  public function testCheckSchedule(array $payload, array $include, string $check_id, CheckSchedule $expected): void {
+    $this->setPayload($payload);
+    $this->config('integration_report.settings')->set('include', $include)->save();
+    $check = $this->container->get(IntegrationPluginManagerInterface::class)->getIntegration('integration_report_test_payload')?->getCheck($check_id);
+    $this->assertInstanceOf(CheckDefinition::class, $check);
+
+    $this->assertSame($expected, $this->runner()->getCheckSchedule('integration_report_test_payload', $check));
+  }
+
+  /**
+   * Data provider for testCheckSchedule().
+   *
+   * @return array<string, array{array<string, mixed>, list<string>, string, \Drupal\integration_report\Schedule\CheckSchedule}>
+   *   The payload, the 'include' setting, the check ID and the expected
+   *   schedule.
+   */
+  public static function dataProviderCheckSchedule(): array {
+    return [
+      'both, all included' => [[], [], 'payload', CheckSchedule::Scheduled],
+      'schedule only' => [['run_on' => 'schedule'], [], 'payload', CheckSchedule::Scheduled],
+      'integration included' => [[], ['integration_report_test_payload'], 'payload', CheckSchedule::Scheduled],
+      'check included' => [[], ['integration_report_test_payload/payload'], 'payload', CheckSchedule::Scheduled],
+      'other check included' => [[], ['integration_report_test_bystander'], 'payload', CheckSchedule::NotSelected],
+      'page only' => [['run_on' => 'page'], [], 'payload', CheckSchedule::PageOnly],
+      'page only wins over not selected' => [['run_on' => 'page'], ['integration_report_test_bystander'], 'payload', CheckSchedule::PageOnly],
+      'browser check' => [['browser' => 'marker.js'], [], 'browser', CheckSchedule::NeedsBrowser],
+      'browser check not selected' => [['browser' => 'marker.js'], ['integration_report_test_payload/payload'], 'browser', CheckSchedule::NotSelected],
+    ];
   }
 
   /**

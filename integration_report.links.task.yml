@@ -1,0 +1,9 @@
+integration_report.overview:
+  title: 'Checks'
+  route_name: integration_report.overview
+  base_route: integration_report.overview
+integration_report.scheduled_runs:
+  title: 'Scheduled runs'
+  route_name: integration_report.scheduled_runs
+  base_route: integration_report.overview
+  weight: 10

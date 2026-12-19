@@ -276,7 +276,7 @@ class IntegrationReportController extends ControllerBase {
     if (!$check->runOn->onPage()) {
       $ran = $last_result instanceof StoredResult && $last_result->status !== ResultStatus::Skipped;
       $status = $ran ? $last_result->status->value : ResultStatus::Skipped->value;
-      $status_text = $ran ? sprintf('%s (%dms)', $this->statusLabel($last_result->status), $last_result->duration) : $this->t('Not run yet');
+      $status_text = $ran ? sprintf('%s (%dms)', $last_result->status->label(), $last_result->duration) : $this->t('Not run yet');
     }
 
     return [
@@ -294,21 +294,6 @@ class IntegrationReportController extends ControllerBase {
   }
 
   /**
-   * Returns the text of a status.
-   *
-   * @param \Drupal\integration_report\Result\ResultStatus $status
-   *   The status.
-   */
-  protected function statusLabel(ResultStatus $status): TranslatableMarkup {
-    return match ($status) {
-      ResultStatus::Pass => $this->t('OK'),
-      ResultStatus::Slow => $this->t('SLOW'),
-      ResultStatus::Fail => $this->t('FAIL'),
-      ResultStatus::Skipped => $this->t('Not run'),
-    };
-  }
-
-  /**
    * Builds the line about the last scheduled run of a check.
    *
    * @param \Drupal\integration_report\Storage\StoredResult $result
@@ -321,7 +306,7 @@ class IntegrationReportController extends ControllerBase {
     $time = $this->dateFormatter->formatTimeDiffSince($result->time, ['granularity' => 1]);
 
     $arguments = [
-      '@status' => $this->statusLabel($result->status),
+      '@status' => $result->status->label(),
       '@time' => $time instanceof FormattedDateDiff ? $time->getString() : $time,
       '@step' => $result->failedStep,
       '@message' => $result->message,

@@ -58,6 +58,34 @@ class ResultTest extends UnitTestCase {
   }
 
   /**
+   * Test the text of each status.
+   *
+   * @param \Drupal\integration_report\Result\ResultStatus $status
+   *   The status.
+   * @param string $expected
+   *   The expected text.
+   */
+  #[DataProvider('dataProviderLabel')]
+  public function testLabel(ResultStatus $status, string $expected): void {
+    $this->assertSame($expected, $status->label()->getUntranslatedString());
+  }
+
+  /**
+   * Data provider for testLabel().
+   *
+   * @return array<string, array{\Drupal\integration_report\Result\ResultStatus, string}>
+   *   The status and the expected text.
+   */
+  public static function dataProviderLabel(): array {
+    return [
+      'pass' => [ResultStatus::Pass, 'OK'],
+      'slow' => [ResultStatus::Slow, 'SLOW'],
+      'fail' => [ResultStatus::Fail, 'FAIL'],
+      'skipped' => [ResultStatus::Skipped, 'Not run'],
+    ];
+  }
+
+  /**
    * Test the named constructors and forStep() of StepResult.
    */
   public function testStepResult(): void {
