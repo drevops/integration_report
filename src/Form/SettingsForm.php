@@ -202,7 +202,7 @@ class SettingsForm extends ConfigFormBase {
       $form_state->setErrorByName('recipients', $this->t('These are not valid email addresses: %addresses.', ['%addresses' => implode(', ', $invalid)]));
     }
 
-    if ($form_state->getValue('include_mode') === static::INCLUDE_SELECTED && $this->selectedIds($form_state) === []) {
+    if ($form_state->getValue('include_mode') === static::INCLUDE_SELECTED && $this->selectedIds($form_state) === [] && $this->unknownIds() === []) {
       $form_state->setErrorByName('include', $this->t('Select at least 1 integration or check, or run all checks.'));
     }
   }

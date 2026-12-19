@@ -180,6 +180,23 @@ class IntegrationReportSettingsFormTest extends BrowserTestBase {
   }
 
   /**
+   * Test that the form saves when only unknown include entries are selected.
+   */
+  public function testSavesWithOnlyUnknownEntries(): void {
+    $this->config('integration_report.settings')->set('include', ['gone_integration/api'])->save();
+
+    $this->logIn(['administer integration report']);
+    $this->drupalGet(static::PATH);
+    $this->assertSession()->fieldValueEquals('include_mode', 'selected');
+    $this->submitForm(['recipients' => 'ops@example.com'], 'Save configuration');
+
+    $this->assertSession()->pageTextContains('The configuration options have been saved.');
+    $config = $this->config('integration_report.settings');
+    $this->assertSame(['gone_integration/api'], $config->get('include'));
+    $this->assertSame(['ops@example.com'], $config->get('recipients'));
+  }
+
+  /**
    * Test the validation of the form.
    *
    * @param array<string, string|bool> $edit
