@@ -39,13 +39,13 @@
 }
 
 .integration-report-toggle::before {
-  content: "▸";
+  content: "▸" / "";
   flex: none;
   width: 1em;
 }
 
 .integration-report-toggle[aria-expanded="true"]::before {
-  content: "▾";
+  content: "▾" / "";
 }
 
 .integration-report-toggle:focus-visible {
@@ -78,22 +78,33 @@
   padding-bottom: 0.5rem;
 }
 
-.integration-report-integration.ok > .integration-report-integration__header,
-.integration-report-check.ok > .integration-report-check__header {
+.integration-report-integration.ok > .integration-report-integration__header .integration-report-status,
+.integration-report-check.ok > .integration-report-check__header .integration-report-status {
   background-color: #f3faef;
   color: #325e1c;
 }
 
-.integration-report-integration.warning > .integration-report-integration__header,
-.integration-report-check.warning > .integration-report-check__header {
+.integration-report-integration.warning > .integration-report-integration__header .integration-report-status,
+.integration-report-check.warning.status-report-complete > .integration-report-check__header .integration-report-status {
   background-color: #fdf8ed;
   color: #734c00;
 }
 
-.integration-report-integration.error > .integration-report-integration__header,
-.integration-report-check.error > .integration-report-check__header {
+.integration-report-integration.error > .integration-report-integration__header .integration-report-status,
+.integration-report-check.error > .integration-report-check__header .integration-report-status,
+.integration-report-message {
   background-color: #fcf4f2;
   color: #a51b00;
+}
+
+.integration-report-status,
+.integration-report-message {
+  border-radius: 4px;
+  padding: 0.125rem 0.5rem;
+}
+
+.integration-report-integration__content {
+  margin: 0.5rem 1rem 0 2.5rem;
 }
 
 .integration-report-check {
@@ -114,10 +125,6 @@
   margin-inline-start: 0;
 }
 
-.integration-report-message {
-  color: #a51b00;
-}
-
 .integration-report-steps ul {
   list-style: none;
   margin: 0;
@@ -125,26 +132,23 @@
 }
 
 .integration-report-steps li.integration-report-step {
+  list-style: none;
   margin: 0.25rem 0;
   padding: 0;
 }
 
 .integration-report-step::before {
-  content: "✓";
+  content: "✓" / "";
   display: inline-block;
   width: 1.25em;
 }
 
 .integration-report-step-fail::before {
-  content: "✗";
+  content: "✗" / "";
 }
 
 .integration-report-step-skipped::before {
-  content: "-";
-}
-
-.integration-report-step-fail {
-  color: #a51b00;
+  content: "-" / "";
 }
 
 .integration-report-step-message {
