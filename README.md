@@ -25,7 +25,7 @@
 
 ---
 
-![The Integration report page with 2 example reports, each showing OK and its response time](.github/assets/screenshot.png)
+![The report page with every check passing and 2 checks expanded to their steps](.github/assets/screenshot.png)
 
 **Integration Report** checks the 3rd-party services your Drupal site calls and shows every result on 1 page. It's for developers and site maintainers whose sites depend on outside APIs. You write an integration plugin for each service, and define its checks and their steps. The page shows each check's result, time and step results. You can also write an integration for a module that has no status page of its own.
 
@@ -325,7 +325,11 @@ The report page forwards only the server call names that the check lists. To tak
 
 ### Results
 
-The page lists each integration as a collapsed heading with its checks under it. Each check row starts amber with **Loading...**. The steps run in order, and the row changes after they finish:
+The page lists each integration as a collapsed heading with its checks under it:
+
+![The report page with each integration collapsed to its heading and result](.github/assets/screenshot-collapsed.png)
+
+Each check row starts amber with **Loading...**. The steps run in order, and the row changes after they finish:
 
 | Steps | Row | Result |
 |---|---|---|
@@ -333,7 +337,9 @@ The page lists each integration as a collapsed heading with its checks under it.
 | Every step passes, but they take the slow time or longer | Amber | **SLOW** and the time |
 | A step fails | Red, expanded to its steps | **FAIL** and the time |
 
-After a step fails, the remaining steps of the check don't run, and the row lists them as **Skipped**. Each step shows its result, its time and its message.
+After a step fails, the remaining steps of the check don't run, and the row lists them as **Skipped**. Each step shows its result, its time and its message:
+
+![A failing check expanded to its failed step and the skipped step after it](.github/assets/screenshot-failed.png)
 
 A [schedule-only check](#choose-when-a-check-runs) doesn't run on page load. Its row starts with its last scheduled result, in the colors of the table. Without one, the row shows **Not run yet**, with no color.
 
@@ -359,6 +365,8 @@ A check that stays failing sends nothing more, so a long outage sends 2 emails: 
 Each request that a step sends through `$context->http()` stops at the step time limit, so a slow service can't stall cron. The limit applies to HTTP requests only. A step's own PHP code and an HTTP client that the integration injects run without it.
 
 To change the settings, open **Configuration > System > Integration report** at `/admin/config/system/integration-report`. The form needs the **Administer integration report** permission, which Drupal marks as restricted. The report page links to the form as **Scheduled run settings** for users with that permission. When you save, the form keeps the `include` entries of integrations that this site doesn't have, so config that you share between environments keeps them. The form labels each schedule-only check **(schedule only)**. Leaving one out stops it running except on **Run again**.
+
+![The scheduled run settings form, set to run every hour and email 2 recipients](.github/assets/screenshot-settings.png)
 
 The `integration_report.settings` config holds the following settings:
 
