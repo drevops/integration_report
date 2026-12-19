@@ -194,6 +194,61 @@ class IntegrationReportPageJsTest extends IntegrationReportPayloadJsTestBase {
   }
 
   /**
+   * Tests that a schedule-only check shows its stored result until rerun.
+   */
+  public function testScheduleOnlyCheck(): void {
+    \Drupal::service(ResultStoreInterface::class)->set('integration_report_test_payload', 'payload', new StoredResult(ResultStatus::Pass, \Drupal::time()->getRequestTime() - 7200, 40));
+
+    // The check would fail if the page ran it on load.
+    $this->visitReportPage(['run_on' => 'schedule', 'success' => FALSE]);
+    $this->waitForGroupStatus(static::BYSTANDER_GROUP, 'FAIL');
+    $this->waitForGroupStatus(static::PAYLOAD_GROUP, 'OK');
+    $this->createAutoScreenshot();
+
+    $page = $this->getSession()->getPage();
+    $this->assertTrue($page->find('css', static::PAYLOAD_GROUP)->hasClass('ok'));
+    $this->assertSame('OK (40ms)', $this->elementText(static::PAYLOAD_ROW . ' .status-report-response'));
+    $this->assertSame(0, $this->countElements(static::PAYLOAD_ROW . ' li.integration-report-step'), 'The check did not run on load.');
+    $this->assertFalse((bool) $this->getSession()->evaluateScript('document.querySelector(' . json_encode(static::PAYLOAD_ROW . ' iframe') . ').hasAttribute("src")'));
+
+    $this->jsClick(static::PAYLOAD_ROW . ' [data-rerun-check]');
+    $this->waitForGroupStatus(static::PAYLOAD_GROUP, 'FAIL');
+    $this->assertStringStartsWith('FAIL (', $this->elementText(static::PAYLOAD_ROW . ' .status-report-response'));
+    $this->assertSame(1, $this->countElements(static::PAYLOAD_ROW . ' li.integration-report-step'), 'Run again ran the check.');
+  }
+
+  /**
+   * Tests a schedule-only check without a stored result.
+   */
+  public function testScheduleOnlyCheckNotRunYet(): void {
+    $this->visitReportPage(['run_on' => 'schedule']);
+    $this->waitForGroupStatus(static::PAYLOAD_GROUP, 'Not run yet');
+
+    $group = $this->getSession()->getPage()->find('css', static::PAYLOAD_GROUP);
+    $this->assertNotNull($group);
+    $this->assertFalse($group->hasClass('ok') || $group->hasClass('warning') || $group->hasClass('error'));
+    $this->assertSame('Not run yet', $this->elementText(static::PAYLOAD_ROW . ' .status-report-response'));
+    $this->assertFalse((bool) $this->getSession()->evaluateScript('document.querySelector(' . json_encode(static::PAYLOAD_GROUP . ' [data-rerun-integration]') . ').disabled'));
+
+    $this->jsClick(static::PAYLOAD_GROUP . ' [data-rerun-integration]');
+    $this->waitForGroupStatus(static::PAYLOAD_GROUP, 'OK');
+  }
+
+  /**
+   * Tests that a failed schedule-only check expands like a failed run.
+   */
+  public function testScheduleOnlyCheckFailed(): void {
+    \Drupal::service(ResultStoreInterface::class)->set('integration_report_test_payload', 'payload', new StoredResult(ResultStatus::Fail, \Drupal::time()->getRequestTime() - 60, 12, 'Result', 'The payload failed the check.'));
+
+    $this->visitReportPage(['run_on' => 'schedule']);
+    $this->waitForGroupStatus(static::PAYLOAD_GROUP, 'FAIL');
+
+    $this->assertSame('true', $this->toggleState(static::PAYLOAD_GROUP));
+    $this->assertSame('true', $this->toggleState(static::PAYLOAD_ROW));
+    $this->assertTrue($this->getSession()->getPage()->find('css', static::PAYLOAD_ROW . ' .integration-report-last-run')->isVisible());
+  }
+
+  /**
    * Waits for the heading of an integration to show a status.
    *
    * @param string $selector

@@ -77,7 +77,9 @@ class IntegrationReportController extends ControllerBase {
    * Each accessible integration gets a group with a row per accessible check,
    * followed by its build() output. Each check row holds a frame that runs
    * the check: a server check's frame loads runCheck(), and a browser check's
-   * sandboxed frame loads the browser page of BrowserCheckController.
+   * sandboxed frame loads the browser page of BrowserCheckController. A
+   * schedule-only check's frame loads only on "Run again", and its row shows
+   * its last scheduled result until then.
    *
    * @return array<mixed>
    *   A render array with an 'integrations' child.
@@ -129,7 +131,9 @@ class IntegrationReportController extends ControllerBase {
         }
 
         $key = $this->checkKey($integration, $check->id);
-        $element['#checks'][$check->id] = $this->buildCheck($integration, $check, $last_results[$key] ?? NULL);
+        // A page-only check's stored result predates the setting.
+        $last_result = $check->runOn->onSchedule() ? ($last_results[$key] ?? NULL) : NULL;
+        $element['#checks'][$check->id] = $this->buildCheck($integration, $check, $last_result);
 
         if ($check->browser !== NULL) {
           $browser_checks[$key] = [
@@ -266,6 +270,14 @@ class IntegrationReportController extends ControllerBase {
    */
   protected function buildCheck(IntegrationInterface $integration, CheckDefinition $check, ?StoredResult $last_result): array {
     $key = $this->checkKey($integration, $check->id);
+    $status = '';
+    $status_text = '';
+
+    if (!$check->runOn->onPage()) {
+      $ran = $last_result instanceof StoredResult && $last_result->status !== ResultStatus::Skipped;
+      $status = $ran ? $last_result->status->value : ResultStatus::Skipped->value;
+      $status_text = $ran ? sprintf('%s (%dms)', $this->statusLabel($last_result->status), $last_result->duration) : $this->t('Not run yet');
+    }
 
     return [
       '#theme' => 'integration_report_check',
@@ -273,10 +285,27 @@ class IntegrationReportController extends ControllerBase {
       '#label' => $check->label,
       '#summary' => $check->description,
       '#region_id' => Html::getUniqueId('integration-report-' . $integration->getPluginId() . '-' . $check->id . '-steps'),
+      '#status' => $status,
+      '#status_text' => $status_text,
       '#last_run' => $last_result instanceof StoredResult ? $this->buildLastRun($last_result) : NULL,
       '#last_run_status' => $last_result?->status->value ?? '',
       '#frame' => $this->buildCheckFrame($integration, $check),
     ];
+  }
+
+  /**
+   * Returns the text of a status.
+   *
+   * @param \Drupal\integration_report\Result\ResultStatus $status
+   *   The status.
+   */
+  protected function statusLabel(ResultStatus $status): TranslatableMarkup {
+    return match ($status) {
+      ResultStatus::Pass => $this->t('OK'),
+      ResultStatus::Slow => $this->t('SLOW'),
+      ResultStatus::Fail => $this->t('FAIL'),
+      ResultStatus::Skipped => $this->t('Not run'),
+    };
   }
 
   /**
@@ -289,17 +318,10 @@ class IntegrationReportController extends ControllerBase {
    *   The line, with every value escaped.
    */
   protected function buildLastRun(StoredResult $result): TranslatableMarkup {
-    $status = match ($result->status) {
-      ResultStatus::Pass => $this->t('OK'),
-      ResultStatus::Slow => $this->t('SLOW'),
-      ResultStatus::Fail => $this->t('FAIL'),
-      ResultStatus::Skipped => $this->t('Not run'),
-    };
-
     $time = $this->dateFormatter->formatTimeDiffSince($result->time, ['granularity' => 1]);
 
     $arguments = [
-      '@status' => $status,
+      '@status' => $this->statusLabel($result->status),
       '@time' => $time instanceof FormattedDateDiff ? $time->getString() : $time,
       '@step' => $result->failedStep,
       '@message' => $result->message,
@@ -335,7 +357,8 @@ class IntegrationReportController extends ControllerBase {
       'https' => $integration->usesHttps(),
     ]);
 
-    $iframe_attributes = ['src' => $url->toString()];
+    // Without 'src' the frame stays empty until "Run again" copies 'data-src'.
+    $iframe_attributes = [$check->runOn->onPage() ? 'src' : 'data-src' => $url->toString()];
 
     // Without 'allow-same-origin' the frame has an opaque origin, so the
     // browser check's script can't reach the report page or the session.

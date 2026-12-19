@@ -101,7 +101,7 @@ class SettingsForm extends ConfigFormBase {
       '#type' => 'details',
       '#title' => $this->t('Scheduled runs'),
       '#open' => TRUE,
-      '#description' => $this->t('Cron runs the server steps of the selected checks and stores their results. Browser checks run only on the report page.'),
+      '#description' => $this->t('Cron runs the server steps of the selected checks and stores their results. Browser checks and page-only checks run only on the report page. The report page runs a schedule-only check only on <em>Run again</em>, so leaving one out stops it running on its own.'),
     ];
 
     $form['schedule']['interval'] = [
@@ -260,8 +260,9 @@ class SettingsForm extends ConfigFormBase {
    * Returns the options of the include checkboxes of each integration.
    *
    * Lists every integration whatever its access, because the settings apply
-   * to every environment. Browser checks are left out, because scheduled
-   * runs don't run them.
+   * to every environment. Browser checks and page-only checks are left out,
+   * because scheduled runs don't run them. A schedule-only check is marked,
+   * because leaving it out stops it running except on demand.
    *
    * @return array<string, array<string, string|\Stringable>>
    *   The labels keyed by integration plugin ID, or by plugin ID and check ID
@@ -275,8 +276,8 @@ class SettingsForm extends ConfigFormBase {
       $integration_id = (string) $integration_id;
       $options[$integration_id] = [$integration_id => $integration->label()];
 
-      foreach ($this->serverChecks($integration) as $check) {
-        $options[$integration_id][$integration_id . '/' . $check->id] = $check->label;
+      foreach ($this->scheduledChecks($integration) as $check) {
+        $options[$integration_id][$integration_id . '/' . $check->id] = $check->runOn->onPage() ? $check->label : $this->t('@label (schedule only)', ['@label' => $check->label]);
       }
     }
 
@@ -284,15 +285,16 @@ class SettingsForm extends ConfigFormBase {
   }
 
   /**
-   * Returns the server checks of an integration, or none when define() throws.
+   * Returns the checks of an integration that scheduled runs can run.
    *
    * @param \Drupal\integration_report\IntegrationInterface $integration
    *   The integration.
    *
    * @return list<\Drupal\integration_report\Definition\CheckDefinition>
-   *   The checks.
+   *   The server checks that run on the schedule, or none when define()
+   *   throws.
    */
-  protected function serverChecks(IntegrationInterface $integration): array {
+  protected function scheduledChecks(IntegrationInterface $integration): array {
     try {
       $checks = $integration->getChecks();
     }
@@ -302,7 +304,7 @@ class SettingsForm extends ConfigFormBase {
       return [];
     }
 
-    return array_values(array_filter($checks, static fn(CheckDefinition $check): bool => !$check->isBrowser()));
+    return array_values(array_filter($checks, static fn(CheckDefinition $check): bool => !$check->isBrowser() && $check->runOn->onSchedule()));
   }
 
   /**

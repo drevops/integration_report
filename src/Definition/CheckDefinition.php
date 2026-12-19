@@ -35,6 +35,8 @@ final readonly class CheckDefinition {
    *   Whether the check is available in this environment.
    * @param \Drupal\integration_report\Definition\BrowserDefinition|null $browser
    *   How the check runs in the browser, or NULL for a server check.
+   * @param \Drupal\integration_report\Definition\RunOn $runOn
+   *   When the check runs: on page load, on the schedule, or both.
    */
   public function __construct(
     public string $id,
@@ -44,6 +46,7 @@ final readonly class CheckDefinition {
     public int $slowAfter = self::DEFAULT_SLOW_AFTER,
     public bool $access = TRUE,
     public ?BrowserDefinition $browser = NULL,
+    public RunOn $runOn = RunOn::Both,
   ) {}
 
   /**

@@ -8,6 +8,7 @@ use Drupal\integration_report\Browser\BrowserPage;
 use Drupal\integration_report\Builder\CheckBuilder;
 use Drupal\integration_report\Definition\BrowserDefinition;
 use Drupal\integration_report\Definition\CheckDefinition;
+use Drupal\integration_report\Definition\RunOn;
 use Drupal\integration_report\Result\StepResult;
 use Drupal\integration_report\ServerCall\ServerCallRequest;
 use Drupal\integration_report\ServerCall\ServerCallResponse;
@@ -70,6 +71,49 @@ class BrowserCheckBuilderTest extends UnitTestCase {
     $this->assertNull($check->browser->data);
     $this->assertSame([], $check->browser->serverCallNames());
     $this->assertSame(CheckDefinition::DEFAULT_SLOW_AFTER, $check->slowAfter);
+    $this->assertSame(RunOn::Both, $check->runOn);
+  }
+
+  /**
+   * Test that a browser check can run only on page load.
+   */
+  public function testBrowserCheckPageOnly(): void {
+    $check = (new CheckBuilder('widget', 'Widget'))->runOn(RunOn::Page)->browser('/widget.js')->build();
+
+    $this->assertTrue($check->isBrowser());
+    $this->assertSame(RunOn::Page, $check->runOn);
+  }
+
+  /**
+   * Test that a browser check can't run only on the schedule.
+   */
+  #[DataProvider('dataProviderBrowserCheckScheduleOnly')]
+  public function testBrowserCheckScheduleOnly(bool $run_on_first): void {
+    $builder = new CheckBuilder('widget', 'Widget');
+
+    if ($run_on_first) {
+      $builder->runOn(RunOn::Schedule)->browser('/widget.js');
+    }
+    else {
+      $builder->browser('/widget.js')->runOn(RunOn::Schedule);
+    }
+
+    $this->expectException(\LogicException::class);
+    $this->expectExceptionMessage('Check "widget" runs in the browser, so it can\'t run only on the schedule.');
+    $builder->build();
+  }
+
+  /**
+   * Data provider for testBrowserCheckScheduleOnly().
+   *
+   * @return array<string, array{bool}>
+   *   Whether runOn() is called before browser().
+   */
+  public static function dataProviderBrowserCheckScheduleOnly(): array {
+    return [
+      'runOn() first' => [TRUE],
+      'browser() first' => [FALSE],
+    ];
   }
 
   /**

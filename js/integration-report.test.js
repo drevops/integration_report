@@ -357,6 +357,47 @@ describe('Drupal.IntegrationReport', function () {
       },
     );
 
+    test.each([
+      [
+        'a pass and a not-run',
+        ['pass', 'skipped'],
+        'skipped',
+        'Not run yet',
+        null,
+      ],
+      ['2 not-runs', ['skipped', 'skipped'], 'skipped', 'Not run yet', null],
+      ['a not-run and a slow', ['skipped', 'slow'], 'slow', 'SLOW', 'warning'],
+      ['a not-run and a fail', ['skipped', 'fail'], 'fail', 'FAIL', 'error'],
+    ])(
+      'ranks a check that has not run: %s',
+      function (name, statuses, worst, text, className) {
+        const group = findGroup('stripe');
+
+        statuses.forEach((status, i) => {
+          const row = findCheck(['stripe/a', 'stripe/b'][i]);
+          row.classList.add('status-report-complete');
+          row.dataset.status = status;
+        });
+
+        Drupal.IntegrationReport.updateIntegration(group);
+
+        expect(groupStatus('stripe')).toBe(text);
+        expect(group.dataset.status).toBe(worst);
+        ['ok', 'warning', 'error'].forEach((name) =>
+          expect(group.classList.contains(name)).toBe(name === className),
+        );
+        expect(group.querySelector('[data-rerun-integration]').disabled).toBe(
+          false,
+        );
+      },
+    );
+
+    test('shows a posted skipped status as a failure', function () {
+      Drupal.IntegrationReport.statusReceived('skipped', 'stripe/a', '', 1);
+
+      expect(findCheck('stripe/a').dataset.status).toBe('fail');
+    });
+
     test('leaves an integration without checks alone', function () {
       document.body.innerHTML = groupMarkup('empty', []);
       const group = findGroup('empty');
@@ -442,6 +483,30 @@ describe('Drupal.IntegrationReport', function () {
         row.querySelector('[data-debug-result]').classList.contains('open'),
       ).toBe(false);
       expect(groupStatus('stripe')).toBe('Loading...');
+    });
+
+    test('loads the frame of a check that did not run on page load', function () {
+      document.body.innerHTML = groupMarkup('stripe', [
+        checkMarkup(
+          'stripe/cert',
+          '<iframe data-src="/check/cert"></iframe>',
+        ).replace(
+          'class="integration-report-check warning"',
+          'class="integration-report-check status-report-complete" data-status="skipped"',
+        ),
+      ]);
+      const frame = frameOf('stripe/cert');
+
+      Drupal.IntegrationReport.rerunCheck('stripe/cert');
+
+      expect(frame.getAttribute('src')).toBe('/check/cert');
+      expect(findCheck('stripe/cert').dataset.status).toBeUndefined();
+      expect(groupStatus('stripe')).toBe('Loading...');
+
+      const setAttribute = jest.spyOn(frame, 'setAttribute');
+      Drupal.IntegrationReport.statusReceived('pass', 'stripe/cert', '', 1);
+      Drupal.IntegrationReport.rerunCheck('stripe/cert');
+      expect(setAttribute).toHaveBeenCalledWith('src', '/check/cert');
     });
 
     test('leaves a check that is still running alone', function () {
@@ -535,6 +600,59 @@ describe('Drupal.IntegrationReport', function () {
 
       rerunCheck.mockRestore();
       rerunIntegration.mockRestore();
+    });
+
+    // Builds a check row that the page rendered with a status.
+    function renderedCheck(key, status) {
+      return checkMarkup(key, `<iframe data-src="/check/${key}"></iframe>`)
+        .replace(
+          'class="integration-report-check warning"',
+          `class="integration-report-check status-report-complete" data-status="${status}"`,
+        )
+        .replace(' disabled>', '>');
+    }
+
+    test('rolls up the statuses that the page rendered', function () {
+      document.body.innerHTML = [
+        groupMarkup('done', [renderedCheck('done/a', 'pass')]),
+        groupMarkup('mixed', [
+          renderedCheck('mixed/a', 'pass'),
+          checkMarkup('mixed/b'),
+        ]),
+        groupMarkup('failed', [
+          renderedCheck('failed/a', 'fail'),
+          renderedCheck('failed/b', 'pass'),
+        ]),
+        groupMarkup('empty', []),
+      ].join('');
+      global.once.mockImplementation(function (id, selector) {
+        return Array.from(document.querySelectorAll(selector));
+      });
+
+      Drupal.behaviors.integrationReport.attach(document);
+
+      expect(groupStatus('done')).toBe('OK');
+      expect(findGroup('done').classList.contains('ok')).toBe(true);
+      expect(groupToggle('done').getAttribute('aria-expanded')).toBe('false');
+      expect(
+        findGroup('done').querySelector('[data-rerun-integration]').disabled,
+      ).toBe(false);
+
+      expect(groupStatus('mixed')).toBe('Loading...');
+      expect(
+        findGroup('mixed').querySelector('[data-rerun-integration]').disabled,
+      ).toBe(true);
+
+      expect(groupStatus('failed')).toBe('FAIL');
+      expect(groupToggle('failed').getAttribute('aria-expanded')).toBe('true');
+      expect(checkToggle('failed/a').getAttribute('aria-expanded')).toBe(
+        'true',
+      );
+      expect(checkToggle('failed/b').getAttribute('aria-expanded')).toBe(
+        'false',
+      );
+
+      expect(groupStatus('empty')).toBe('Loading...');
     });
   });
 

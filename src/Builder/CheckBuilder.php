@@ -8,6 +8,7 @@ use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\integration_report\Browser\BrowserPage;
 use Drupal\integration_report\Definition\BrowserDefinition;
 use Drupal\integration_report\Definition\CheckDefinition;
+use Drupal\integration_report\Definition\RunOn;
 use Drupal\integration_report\Step\StepInterface;
 
 /**
@@ -41,6 +42,11 @@ final class CheckBuilder {
    * Whether the check is available in this environment.
    */
   protected bool $access = TRUE;
+
+  /**
+   * When the check runs.
+   */
+  protected RunOn $runOn = RunOn::Both;
 
   /**
    * The URL of the browser script, or NULL for a server check.
@@ -225,23 +231,41 @@ final class CheckBuilder {
   }
 
   /**
+   * Sets when the check runs: on page load, on the schedule, or both.
+   *
+   * A schedule-only check shows its last scheduled result on the report page
+   * and runs there only on "Run again". Scheduled runs and the settings form
+   * leave out a page-only check.
+   */
+  public function runOn(RunOn $run_on): self {
+    $this->runOn = $run_on;
+
+    return $this;
+  }
+
+  /**
    * Returns the check.
    *
    * @throws \LogicException
-   *   When the check has neither server steps nor a browser script.
+   *   When the check has neither server steps nor a browser script, or when a
+   *   browser check runs only on the schedule.
    */
   public function build(): CheckDefinition {
     if ($this->script !== NULL) {
+      if (!$this->runOn->onPage()) {
+        throw new \LogicException(sprintf('Check "%s" runs in the browser, so it can\'t run only on the schedule.', $this->id));
+      }
+
       $browser = new BrowserDefinition($this->script, $this->page, $this->data, $this->serverCalls);
 
-      return new CheckDefinition($this->id, $this->label, $this->description, [], $this->slowAfter, $this->access, $browser);
+      return new CheckDefinition($this->id, $this->label, $this->description, [], $this->slowAfter, $this->access, $browser, $this->runOn);
     }
 
     if ($this->steps === []) {
       throw new \LogicException(sprintf('Check "%s" has no steps.', $this->id));
     }
 
-    return new CheckDefinition($this->id, $this->label, $this->description, array_values($this->steps), $this->slowAfter, $this->access);
+    return new CheckDefinition($this->id, $this->label, $this->description, array_values($this->steps), $this->slowAfter, $this->access, NULL, $this->runOn);
   }
 
   /**

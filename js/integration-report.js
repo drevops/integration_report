@@ -141,12 +141,18 @@
       return container.innerHTML;
     },
 
-    // The text and the row class of each check status.
+    // The text, the row class and the rank of each check status, from best to
+    // worst. Only the page renders 'skipped', for a schedule-only check that
+    // has no scheduled result.
     STATUSES: {
       pass: { label: 'OK', className: 'ok', rank: 0 },
-      slow: { label: 'SLOW', className: 'warning', rank: 1 },
-      fail: { label: 'FAIL', className: 'error', rank: 2 },
+      skipped: { label: 'Not run yet', className: '', rank: 1 },
+      slow: { label: 'SLOW', className: 'warning', rank: 2 },
+      fail: { label: 'FAIL', className: 'error', rank: 3 },
     },
+
+    // The statuses that a check frame can post.
+    POSTED_STATUSES: ['pass', 'slow', 'fail'],
 
     /**
      * Find the element whose data attribute equals a value.
@@ -228,9 +234,7 @@
         return;
       }
 
-      const key = Object.prototype.hasOwnProperty.call(this.STATUSES, status)
-        ? status
-        : 'fail';
+      const key = this.POSTED_STATUSES.includes(status) ? status : 'fail';
       const definition = this.STATUSES[key];
 
       statusRow.classList.remove('warning', 'ok', 'error');
@@ -305,7 +309,7 @@
       group.classList.remove('warning', 'ok', 'error');
       group.dataset.status = status;
 
-      if (status !== 'pending') {
+      if (status !== 'pending' && this.STATUSES[status].className !== '') {
         group.classList.add(this.STATUSES[status].className);
       }
 
@@ -321,6 +325,28 @@
       if (rerun) {
         rerun.disabled = pending;
       }
+    },
+
+    /**
+     * Show the statuses that the page rendered in an integration's heading.
+     *
+     * A check that doesn't run on page load starts with its last scheduled
+     * result, so no frame reports it. A failed one expands as if it had.
+     *
+     * @param {Element} group  - The integration element.
+     */
+    initIntegration(group) {
+      const failed = Array.from(
+        group.querySelectorAll('[data-status-result][data-status="fail"]'),
+      );
+
+      failed.forEach((row) => this.setExpanded(this.headerToggle(row), true));
+
+      if (failed.length > 0) {
+        this.setExpanded(this.headerToggle(group), true);
+      }
+
+      this.updateIntegration(group);
     },
 
     /**
@@ -371,8 +397,9 @@
         this.startBrowserTimer(key);
       }
 
-      // Setting 'src', even to the same URL, loads the frame again.
-      frame.setAttribute('src', frame.getAttribute('src'));
+      // Setting 'src', even to the same URL, loads the frame again. The frame
+      // of a check that doesn't run on page load has only 'data-src'.
+      frame.setAttribute('src', frame.getAttribute('src') ?? frame.dataset.src);
 
       this.updateIntegration(row.closest('[data-integration]'));
     },
@@ -776,6 +803,12 @@
       ).forEach(function startTimer(frame) {
         Drupal.IntegrationReport.startBrowserTimer(frame.dataset.browserCheck);
       });
+
+      once('integration-report-init', '[data-integration]', context).forEach(
+        function initIntegration(group) {
+          Drupal.IntegrationReport.initIntegration(group);
+        },
+      );
     },
   };
 })();
