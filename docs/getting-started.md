@@ -1,6 +1,6 @@
 # Get started
 
-Follow this page to see working checks on the report page, add an integration of your own and run it on a schedule. It's for Drupal developers who are new to Integration Report. At the end, the report page checks your own API, and cron checks it every hour and emails you when it breaks.
+Follow this page to see working checks on the report page, add an integration of your own and run it on a schedule. It's for Drupal developers who are new to Integration Report. At the end, your API has a check that runs each time you open the report page. Cron also runs it every hour and emails you when it starts failing or recovers.
 
 ## Before you begin
 
@@ -89,7 +89,7 @@ When a step fails, the row turns red and shows the message of the failed step. [
 
 ## Run your checks every hour
 
-The report page runs your checks only while someone has it open. To check every hour on cron and email yourself when a check starts failing or recovers:
+Your check runs on the report page only while someone has it open. It also joins scheduled runs on cron after you set an interval. To run it every hour and email yourself when it starts failing or recovers:
 
 1. Set the interval in seconds:
 
@@ -109,7 +109,7 @@ The report page runs your checks only while someone has it open. To check every 
    drush integration-report:run
    ```
 
-   Confirm that the table lists **My API** with its status.
+   The command prints a table with the **Integration**, **Check**, **Status**, **Time (ms)** and **Message** of each check. Confirm that it lists the **Health endpoint** check of **My API**.
 
 Cron must run at least once an hour for the schedule to keep up. [Scheduled runs and notifications](scheduled-runs.md) covers the settings form and the **Scheduled runs** tab.
 

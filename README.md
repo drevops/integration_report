@@ -36,6 +36,7 @@
   - [Live and scheduled checks](#live-and-scheduled-checks)
   - [Add an integration](#add-an-integration)
 - [Documentation](docs/README.md)
+  - [Get started](docs/getting-started.md)
 - [Contributing](#contributing)
 - [Security](#security)
 
