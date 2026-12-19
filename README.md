@@ -162,7 +162,7 @@ $integration->check('certificate', $this->t('API certificate'))
 
 A failed step skips the steps after it in the same check. Give the certificate step a check of its own, as in this example, so the HTTP steps of your API check still run when the certificate is about to expire.
 
-`CertificateExpiryStep` runs wherever its check runs: on the report page, and in scheduled runs when the settings include its check. When its check starts failing in a scheduled run, the run sends a notification as it does for any other check. A passing result carries the expiry timestamp as its value, so a later step in the same check reads it with `$context->value('expiry')`.
+`CertificateExpiryStep` runs wherever its check runs: on the report page, and in scheduled runs when the settings include its check. To keep its TLS connections off page loads, run its check [only on the schedule](#choose-when-a-check-runs). When its check starts failing in a scheduled run, the run sends a notification as it does for any other check. A passing result carries the expiry timestamp as its value, so a later step in the same check reads it with `$context->value('expiry')`.
 
 The step opens its own TLS connection, so the step time limit of scheduled runs doesn't apply to it. Each connection can take up to 10 seconds. When the verified connection fails, `CertificateExpiryStep` connects a second time without verification to read the date of an expired certificate.
 
@@ -233,8 +233,29 @@ To change the integration of another module, implement `hook_integration_report_
 | `description($text)` | Empty | The text under the check's label. |
 | `slowAfter($milliseconds)` | `10000` | The time from which a passing check shows as slow. |
 | `access($access)` | `TRUE` | If `FALSE`, the page leaves the check out and its URLs return 403. |
+| `runOn($runOn)` | `RunOn::Both` | When the check runs, as [Choose when a check runs](#choose-when-a-check-runs) describes. |
 
 A check has server steps or a browser script, never both. Check and step IDs and server call names use lowercase letters, digits and underscores. A check ID is unique within its integration, and a step ID or a server call name within its check.
+
+### Choose when a check runs
+
+The report page runs each check every time someone opens or reloads it, and scheduled runs run it too. A check that's slow, uses API quota or is rate-limited can run on the schedule only. Pass 1 of the 3 cases of `Drupal\integration_report\Definition\RunOn` to `runOn()`:
+
+| Case | Page load | Scheduled runs |
+|---|---|---|
+| `RunOn::Both` | Runs the check | Run the check |
+| `RunOn::Page` | Runs the check | Leave the check out, and the settings form doesn't offer it |
+| `RunOn::Schedule` | Shows the last scheduled result, or **Not run yet** when there is none | Run the check |
+
+**Run again** runs a check on the page in every mode. To check a certificate only on the schedule:
+
+```php
+$integration->check('certificate', $this->t('API certificate'))
+  ->runOn(RunOn::Schedule)
+  ->step(new CertificateExpiryStep('expiry', $this->t('Certificate is valid for 30 days or more'), host: 'api.example.com', days: 30));
+```
+
+A schedule-only check gets new results only while [scheduled runs](#scheduled-runs-and-notifications) are on and their settings include it. A browser check needs a browser, so a browser check set to `RunOn::Schedule` throws a `LogicException` when its integration's checks are built. The report page then shows that integration as **FAIL**.
 
 ### Write a browser check
 
@@ -314,19 +335,21 @@ The page lists each integration as a collapsed heading with its checks under it.
 
 After a step fails, the remaining steps of the check don't run, and the row lists them as **Skipped**. Each step shows its result, its time and its message.
 
-The integration heading shows the worst result of its checks. It shows **FAIL** when any check fails, even while its other checks run. Until then, it shows **Loading...** while any check runs. A failing check also expands its integration.
+A [schedule-only check](#choose-when-a-check-runs) doesn't run on page load. Its row starts with its last scheduled result, in the colors of the table. Without one, the row shows **Not run yet**, with no color.
+
+The integration heading shows the worst result of its checks. It shows **FAIL** when any check fails, even while its other checks run. Until then, it shows **Loading...** while any check runs. **Not run yet** ranks between **OK** and **SLOW**. A failing check also expands its integration.
 
 To show or hide what's under a heading or a row, click it or focus it and press <kbd>Enter</kbd> or <kbd>Space</kbd>. Each heading and row reports its state to screen readers through `aria-expanded`.
 
 To run a check again without reloading the page, click its **Run again** button. The **Run again** button of an integration runs all its checks. Each button stays disabled while its checks run.
 
-A check that a [scheduled run](#scheduled-runs-and-notifications) ran also shows its last result when you expand it, such as **Last scheduled run: FAIL, 15 minutes ago. Token check: The site rejected the token.**
+A check that a [scheduled run](#scheduled-runs-and-notifications) ran also shows its last result when you expand it, such as **Last scheduled run: FAIL, 15 minutes ago. Token check: The site rejected the token.** A page-only check hides this line.
 
 ### Scheduled runs and notifications
 
 The report page runs the checks only while someone has it open. A scheduled run checks them on cron, so you hear about an outage without opening the page. Each scheduled run does the following:
 
-- Runs the server steps of every included check whose integration and check have access. Browser checks need a browser, so the run lists them as **Not run**.
+- Runs the server steps of every included check whose integration and check have access. Browser checks need a browser, so the run lists them as **Not run**. The run leaves out [page-only checks](#choose-when-a-check-runs).
 - Holds a lock, so 2 runs can't overlap.
 - Stores the last result of each check with its time.
 - Compares each new result with the stored one, and sends a notification when a check starts failing or recovers. A slow check counts as passing.
@@ -335,7 +358,7 @@ A check that stays failing sends nothing more, so a long outage sends 2 emails: 
 
 Each request that a step sends through `$context->http()` stops at the step time limit, so a slow service can't stall cron. The limit applies to HTTP requests only. A step's own PHP code and an HTTP client that the integration injects run without it.
 
-To change the settings, open **Configuration > System > Integration report** at `/admin/config/system/integration-report`. The form needs the **Administer integration report** permission, which Drupal marks as restricted. The report page links to the form as **Scheduled run settings** for users with that permission. When you save, the form keeps the `include` entries of integrations that this site doesn't have, so config that you share between environments keeps them.
+To change the settings, open **Configuration > System > Integration report** at `/admin/config/system/integration-report`. The form needs the **Administer integration report** permission, which Drupal marks as restricted. The report page links to the form as **Scheduled run settings** for users with that permission. When you save, the form keeps the `include` entries of integrations that this site doesn't have, so config that you share between environments keeps them. The form labels each schedule-only check **(schedule only)**. Leaving one out stops it running except on **Run again**.
 
 The `integration_report.settings` config holds the following settings:
 
