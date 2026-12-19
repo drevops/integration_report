@@ -24,15 +24,6 @@ use Drupal\integration_report\Storage\StoredResult;
 class ScheduledRunsController extends ControllerBase {
 
   /**
-   * The Claro table row class of each status of a stored result.
-   */
-  const array ROW_CLASSES = [
-    'pass' => 'color-success',
-    'slow' => 'color-warning',
-    'fail' => 'color-error',
-  ];
-
-  /**
    * Constructs the controller. ControllerBase::create() autowires it.
    *
    * @param \Drupal\integration_report\IntegrationPluginManagerInterface $integrationManager
@@ -83,6 +74,9 @@ class ScheduledRunsController extends ControllerBase {
         '#rows' => $this->buildRows(),
         '#empty' => $this->t('No integrations found.'),
         '#attributes' => ['class' => ['integration-report-schedule']],
+      ],
+      '#attached' => [
+        'library' => ['integration_report/scheduled_runs'],
       ],
       // The relative times change with every request.
       '#cache' => ['max-age' => 0],
@@ -143,14 +137,11 @@ class ScheduledRunsController extends ControllerBase {
       catch (\Throwable $exception) {
         Error::logException($this->getLogger('integration_report'), $exception);
         $rows[] = [
-          'data' => [
-            $integration->label(),
-            [
-              'data' => $this->t('The checks of this integration could not be loaded. The site log has the details.'),
-              'colspan' => 5,
-            ],
+          $integration->label(),
+          [
+            'data' => $this->buildStatus(ResultStatus::Fail, $this->t('The checks of this integration could not be loaded. The site log has the details.')),
+            'colspan' => 5,
           ],
-          'class' => ['color-error'],
         ];
         continue;
       }
@@ -184,24 +175,47 @@ class ScheduledRunsController extends ControllerBase {
     $result = $schedule === CheckSchedule::PageOnly ? NULL : ($results[$integration->getPluginId() . '/' . $check->id] ?? NULL);
 
     if (!$result instanceof StoredResult || $result->status === ResultStatus::Skipped) {
-      return [
-        'data' => [$integration->label(), $check->label, $schedule->label(), $this->t('Not run yet'), '', ''],
-      ];
+      return [$integration->label(), $check->label, $schedule->label(), $this->t('Not run yet'), '', ''];
     }
 
     return [
-      'data' => [
-        $integration->label(),
-        $check->label,
-        $schedule->label(),
-        sprintf('%s (%dms)', $result->status->label(), $result->duration),
-        $this->t('@date (@time ago)', [
+      $integration->label(),
+      $check->label,
+      $schedule->label(),
+      [
+        'data' => $this->buildStatus($result->status, sprintf('%s (%dms)', $result->status->label(), $result->duration)),
+        'class' => ['integration-report-schedule__result'],
+      ],
+      [
+        'data' => $this->t('@date (@time ago)', [
           '@date' => $this->dateFormatter->format($result->time, 'short'),
           '@time' => $this->timeSince($result->time),
         ]),
-        ['data' => ['#plain_text' => $this->failureText($result)]],
+        'class' => ['integration-report-schedule__time'],
       ],
-      'class' => [static::ROW_CLASSES[$result->status->value]],
+      ['data' => ['#plain_text' => $this->failureText($result)]],
+    ];
+  }
+
+  /**
+   * Builds a text in the colors of a status.
+   *
+   * @param \Drupal\integration_report\Result\ResultStatus $status
+   *   The status: Pass, Slow or Fail.
+   * @param string|\Stringable $text
+   *   The text.
+   *
+   * @return array<mixed>
+   *   A render array.
+   */
+  protected function buildStatus(ResultStatus $status, string|\Stringable $text): array {
+    return [
+      '#type' => 'html_tag',
+      '#tag' => 'span',
+      '#attributes' => [
+        'class' => ['integration-report-schedule__status', 'integration-report-schedule__status--' . $status->value],
+      ],
+      'text' => ['#plain_text' => (string) $text],
     ];
   }
 

@@ -140,10 +140,10 @@ class ScheduledRunsTest extends BrowserTestBase {
     $this->drupalGet(static::PATH);
 
     $this->assertSession()->elementsCount('css', 'table.integration-report-schedule tbody tr', 6);
-    $this->assertRow('Bystander check', ['Bystander test integration', 'Bystander check', 'Yes', 'FAIL (12ms)', '(15 minutes ago)', 'Always fails: The service said <b>no</b>.'], 'color-error');
-    $this->assertRow('Payload check', ['Payload test integration', 'Payload check', 'Yes', 'SLOW (15000ms)', '(15 minutes ago)', ''], 'color-warning');
+    $this->assertRow('Bystander check', ['Bystander test integration', 'Bystander check', 'Yes', 'FAIL (12ms)', '(15 minutes ago)', 'Always fails: The service said <b>no</b>.'], 'fail');
+    $this->assertRow('Payload check', ['Payload test integration', 'Payload check', 'Yes', 'SLOW (15000ms)', '(15 minutes ago)', ''], 'slow');
     $this->assertRow('Browser check', ['Payload test integration', 'Browser check', 'No, a browser check needs a browser', 'Not run yet', '', '']);
-    $this->assertRow('Home page', ['Example site', 'Home page', 'Yes', 'FAIL (3ms)', '(15 minutes ago)', 'Home page answers failed.'], 'color-error');
+    $this->assertRow('Home page', ['Example site', 'Home page', 'Yes', 'FAIL (3ms)', '(15 minutes ago)', 'Home page answers failed.'], 'fail');
     $this->assertRow('Content type', ['Example site', 'Content type', 'No, not selected in the settings', 'Not run yet', '', '']);
     $this->assertRow('Server call round trip', ['Example browser check', 'Server call round trip', 'No, not selected in the settings', 'Not run yet', '', '']);
     $this->assertSession()->elementNotExists('css', 'table.integration-report-schedule b');
@@ -188,8 +188,9 @@ class ScheduledRunsTest extends BrowserTestBase {
     $this->drupalGet(static::PATH);
 
     $row = $this->assertSession()->elementExists('xpath', '//table[contains(@class, "integration-report-schedule")]//tr[td[1][normalize-space()="Payload test integration"]]');
-    $this->assertTrue($row->hasClass('color-error'));
-    $this->assertStringContainsString('The checks of this integration could not be loaded. The site log has the details.', $row->getText());
+    $status = $row->find('css', '.integration-report-schedule__status--fail');
+    $this->assertNotNull($status);
+    $this->assertSame('The checks of this integration could not be loaded. The site log has the details.', trim($status->getText()));
     $this->assertSession()->pageTextContains('Bystander check');
   }
 
@@ -216,17 +217,18 @@ class ScheduledRunsTest extends BrowserTestBase {
   }
 
   /**
-   * Asserts the cells and the class of the row of a check.
+   * Asserts the cells and the result colors of the row of a check.
    *
    * @param string $check_label
    *   The label of the check.
    * @param list<string> $expected
    *   The expected text of each cell. The 'Last run' cell is matched by its
    *   end.
-   * @param string|null $class
-   *   The expected row class, or NULL for a row with no class.
+   * @param string|null $status
+   *   The status value whose colors the 'Last result' cell has, or NULL for a
+   *   row without a result.
    */
-  protected function assertRow(string $check_label, array $expected, ?string $class = NULL): void {
+  protected function assertRow(string $check_label, array $expected, ?string $status = NULL): void {
     $row = $this->assertSession()->elementExists('xpath', '//table[contains(@class, "integration-report-schedule")]//tr[td[2][normalize-space()="' . $check_label . '"]]');
     $cells = array_map(static fn(NodeElement $cell): string => trim($cell->getText()), $row->findAll('css', 'td'));
 
@@ -240,7 +242,13 @@ class ScheduledRunsTest extends BrowserTestBase {
     }
 
     $this->assertSame($expected, $cells);
-    $this->assertSame($class, $row->getAttribute('class'));
+
+    $badges = $row->findAll('css', '.integration-report-schedule__status');
+    $this->assertCount($status === NULL ? 0 : 1, $badges);
+
+    if ($status !== NULL) {
+      $this->assertTrue($badges[0]->hasClass('integration-report-schedule__status--' . $status));
+    }
   }
 
   /**

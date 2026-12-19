@@ -10,6 +10,11 @@ integration_report:
     - core/drupalSettings
     - core/once
 
+scheduled_runs:
+  css:
+    theme:
+      css/integration-report-scheduled-runs.css: {}
+
 browser:
   js:
     js/integration-report-browser.js: {preprocess: false}
