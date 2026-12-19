@@ -5,13 +5,16 @@ declare(strict_types=1);
 namespace Drupal\integration_report\Controller;
 
 use Drupal\Component\Render\FormattableMarkup;
-use Drupal\Component\Render\MarkupInterface;
 use Drupal\Component\Serialization\Json;
 use Drupal\Component\Utility\Html;
 use Drupal\Core\Access\CsrfRequestHeaderAccessCheck;
 use Drupal\Core\Access\CsrfTokenGenerator;
 use Drupal\Core\Controller\ControllerBase;
+use Drupal\Core\Datetime\DateFormatterInterface;
+use Drupal\Core\Datetime\FormattedDateDiff;
+use Drupal\Core\Render\Element;
 use Drupal\Core\Render\RendererInterface;
+use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\Core\Url;
 use Drupal\Core\Utility\Error;
 use Drupal\integration_report\Definition\CheckDefinition;
@@ -22,6 +25,8 @@ use Drupal\integration_report\Result\ResultStatus;
 use Drupal\integration_report\Result\StepResult;
 use Drupal\integration_report\Runner\CheckRunnerInterface;
 use Drupal\integration_report\ServerCall\ServerCallHandlerInterface;
+use Drupal\integration_report\Storage\ResultStoreInterface;
+use Drupal\integration_report\Storage\StoredResult;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -52,40 +57,39 @@ class IntegrationReportController extends ControllerBase {
    *   The renderer service.
    * @param \Drupal\Core\Access\CsrfTokenGenerator $csrfToken
    *   The CSRF token generator, for the server calls of browser checks.
+   * @param \Drupal\integration_report\Storage\ResultStoreInterface $resultStore
+   *   The store of the last scheduled result of each check.
+   * @param \Drupal\Core\Datetime\DateFormatterInterface $dateFormatter
+   *   The date formatter, for the time of the last scheduled run.
    */
   public function __construct(
     protected IntegrationPluginManagerInterface $integrationManager,
     protected CheckRunnerInterface $checkRunner,
     protected RendererInterface $renderer,
     protected CsrfTokenGenerator $csrfToken,
+    protected ResultStoreInterface $resultStore,
+    protected DateFormatterInterface $dateFormatter,
   ) {}
 
   /**
    * Builds the integration report page.
    *
-   * Each accessible integration gets a heading row and a row per accessible
-   * check. Each check also gets a frame below the table: a server check's
-   * frame loads runCheck(), and a browser check's sandboxed frame loads the
-   * browser page of BrowserCheckController. The build() output of each
-   * integration goes below the table.
+   * Each accessible integration gets a group with a row per accessible check,
+   * followed by its build() output. Each check row holds a frame that runs
+   * the check: a server check's frame loads runCheck(), and a browser check's
+   * sandboxed frame loads the browser page of BrowserCheckController.
    *
    * @return array<mixed>
-   *   A render array with the 'table' and 'integrations' children.
+   *   A render array with an 'integrations' child.
    */
   public function overview(): array {
     $build = [
-      'table' => [
-        '#theme' => 'table',
-        '#header' => ['', $this->t('Integration and check'), $this->t('Result')],
-        '#rows' => [],
-        '#empty' => $this->t('No integrations found.'),
+      'integrations' => [
+        '#type' => 'container',
         '#attributes' => [
-          'class' => [
-            'integration-report-table',
-          ],
+          'class' => ['integration-report'],
         ],
       ],
-      'integrations' => [],
       '#attached' => [
         'library' => [
           'integration_report/integration_report',
@@ -96,13 +100,14 @@ class IntegrationReportController extends ControllerBase {
     ];
 
     $browser_checks = [];
+    $last_results = $this->resultStore->getAll();
 
     foreach ($this->integrationManager->getIntegrations() as $id => $integration) {
       if (!$integration->access()) {
         continue;
       }
 
-      $build['table']['#rows'][] = $this->buildIntegrationRow($integration);
+      $element = $this->buildIntegration($integration);
 
       try {
         $checks = $integration->getChecks();
@@ -111,7 +116,10 @@ class IntegrationReportController extends ControllerBase {
         // A broken define() in 1 integration leaves the rest of the page
         // working.
         Error::logException($this->getLogger('integration_report'), $exception);
-        $build['table']['#rows'][] = $this->buildMessageRow($this->t('The checks of this integration could not be loaded. The site log has the details.'));
+        $element['#status'] = 'fail';
+        $element['#expanded'] = TRUE;
+        $element['#message'] = $this->t('The checks of this integration could not be loaded. The site log has the details.');
+        $build['integrations'][$id] = $element;
         continue;
       }
 
@@ -120,11 +128,11 @@ class IntegrationReportController extends ControllerBase {
           continue;
         }
 
-        $build['table']['#rows'][] = $this->buildCheckRow($integration, $check);
-        $build['integrations'][$id]['checks'][$check->id] = $this->buildCheckFrame($integration, $check);
+        $key = $this->checkKey($integration, $check->id);
+        $element['#checks'][$check->id] = $this->buildCheck($integration, $check, $last_results[$key] ?? NULL);
 
         if ($check->browser !== NULL) {
-          $browser_checks[$this->checkKey($integration, $check->id)] = [
+          $browser_checks[$key] = [
             'serverCalls' => $check->browser->serverCallNames(),
             'anyServerCall' => $integration instanceof ServerCallHandlerInterface,
             'slowAfter' => $check->slowAfter,
@@ -132,7 +140,20 @@ class IntegrationReportController extends ControllerBase {
         }
       }
 
-      $build['integrations'][$id]['content'] = $integration->build();
+      if ($element['#checks'] === []) {
+        $element['#status'] = 'none';
+      }
+
+      $element['#content'] = $integration->build();
+      $build['integrations'][$id] = $element;
+    }
+
+    if (Element::children($build['integrations']) === []) {
+      $build['integrations']['empty'] = [
+        '#type' => 'html_tag',
+        '#tag' => 'p',
+        '#value' => $this->t('No integrations found.'),
+      ];
     }
 
     if ($browser_checks !== []) {
@@ -207,91 +228,92 @@ class IntegrationReportController extends ControllerBase {
   }
 
   /**
-   * Builds the heading row of an integration.
+   * Builds the group of an integration, without its checks.
    *
    * @param \Drupal\integration_report\IntegrationInterface $integration
    *   The integration.
    *
    * @return array<mixed>
-   *   The table row.
+   *   A render array for the 'integration_report_integration' theme hook.
    */
-  protected function buildIntegrationRow(IntegrationInterface $integration): array {
+  protected function buildIntegration(IntegrationInterface $integration): array {
     return [
-      'data' => [
-        [
-          'data' => new FormattableMarkup('<strong>@name</strong><br />@description', [
-            '@name' => $integration->label(),
-            '@description' => $integration->getDescription(),
-          ]),
-          'colspan' => 3,
-        ],
-      ],
-      'class' => ['integration-report-integration'],
-      'data-integration' => $integration->getPluginId(),
+      '#theme' => 'integration_report_integration',
+      '#integration_id' => $integration->getPluginId(),
+      '#label' => $integration->label(),
+      '#summary' => $integration->getDescription(),
+      '#region_id' => Html::getUniqueId('integration-report-' . $integration->getPluginId() . '-checks'),
+      '#status' => 'pending',
+      '#expanded' => FALSE,
+      '#message' => NULL,
+      '#checks' => [],
+      '#content' => [],
     ];
   }
 
   /**
-   * Builds a row that spans the table with a message.
-   *
-   * @param \Drupal\Component\Render\MarkupInterface|string $message
-   *   The message.
-   *
-   * @return array<mixed>
-   *   The table row.
-   */
-  protected function buildMessageRow(MarkupInterface|string $message): array {
-    return [
-      'data' => [
-        [
-          'data' => $message,
-          'colspan' => 3,
-        ],
-      ],
-      'class' => ['integration-report-message', 'error'],
-    ];
-  }
-
-  /**
-   * Builds the table row of a check.
+   * Builds the row of a check, with its frame and last scheduled result.
    *
    * @param \Drupal\integration_report\IntegrationInterface $integration
    *   The integration.
    * @param \Drupal\integration_report\Definition\CheckDefinition $check
    *   The check.
+   * @param \Drupal\integration_report\Storage\StoredResult|null $last_result
+   *   The result of the last scheduled run of the check, or NULL for none.
    *
    * @return array<mixed>
-   *   The table row.
+   *   A render array for the 'integration_report_check' theme hook.
    */
-  protected function buildCheckRow(IntegrationInterface $integration, CheckDefinition $check): array {
+  protected function buildCheck(IntegrationInterface $integration, CheckDefinition $check, ?StoredResult $last_result): array {
+    $key = $this->checkKey($integration, $check->id);
+
     return [
-      'data' => [
-        // Column 1: Throbber.
-        [
-          'data' => new FormattableMarkup('<div class="ajax-progress ajax-progress-throbber"><div class="throbber">&nbsp;</div></div>', []),
-          'class' => ['status-report-icon'],
-        ],
-        // Column 2: Check name and description.
-        [
-          'data' => new FormattableMarkup('<strong>@name</strong><br />@description', [
-            '@name' => $check->label,
-            '@description' => $check->description,
-          ]),
-          'class' => ['status-report-message'],
-        ],
-        // Column 3: Response area.
-        [
-          'data' => $this->t('Loading...'),
-          'class' => ['status-report-response'],
-        ],
-      ],
-      // The JavaScript handler finds the row by this attribute.
-      'data-status-result' => $this->checkKey($integration, $check->id),
-      // Every row starts in the amber 'warning' state.
-      'class' => [
-        'warning',
-      ],
+      '#theme' => 'integration_report_check',
+      '#check_key' => $key,
+      '#label' => $check->label,
+      '#summary' => $check->description,
+      '#region_id' => Html::getUniqueId('integration-report-' . $integration->getPluginId() . '-' . $check->id . '-steps'),
+      '#last_run' => $last_result instanceof StoredResult ? $this->buildLastRun($last_result) : NULL,
+      '#last_run_status' => $last_result?->status->value ?? '',
+      '#frame' => $this->buildCheckFrame($integration, $check),
     ];
+  }
+
+  /**
+   * Builds the line about the last scheduled run of a check.
+   *
+   * @param \Drupal\integration_report\Storage\StoredResult $result
+   *   The stored result.
+   *
+   * @return \Drupal\Core\StringTranslation\TranslatableMarkup
+   *   The line, with every value escaped.
+   */
+  protected function buildLastRun(StoredResult $result): TranslatableMarkup {
+    $status = match ($result->status) {
+      ResultStatus::Pass => $this->t('OK'),
+      ResultStatus::Slow => $this->t('SLOW'),
+      ResultStatus::Fail => $this->t('FAIL'),
+      ResultStatus::Skipped => $this->t('Not run'),
+    };
+
+    $time = $this->dateFormatter->formatTimeDiffSince($result->time, ['granularity' => 1]);
+
+    $arguments = [
+      '@status' => $status,
+      '@time' => $time instanceof FormattedDateDiff ? $time->getString() : $time,
+      '@step' => $result->failedStep,
+      '@message' => $result->message,
+    ];
+
+    if ($result->failedStep === '') {
+      return $this->t('Last scheduled run: @status, @time ago.', $arguments);
+    }
+
+    if ($result->message === '') {
+      return $this->t('Last scheduled run: @status, @time ago. @step failed.', $arguments);
+    }
+
+    return $this->t('Last scheduled run: @status, @time ago. @step: @message', $arguments);
   }
 
   /**
@@ -396,7 +418,7 @@ class IntegrationReportController extends ControllerBase {
       default => $this->t('Failed'),
     };
 
-    $line = new FormattableMarkup('<span class="integration-report-step-status">@status</span> @label (@time ms)', [
+    $line = new FormattableMarkup('<span class="integration-report-step-status">@status</span> <span class="integration-report-step-label">@label</span> <span class="integration-report-step-time">(@time ms)</span>', [
       '@status' => $status,
       '@label' => $result->stepLabel,
       '@time' => $result->time,
@@ -405,7 +427,10 @@ class IntegrationReportController extends ControllerBase {
     // A string message is escaped; markup passes to the report page, which
     // filters it.
     if ($result->message !== NULL && (string) $result->message !== '') {
-      $line = new FormattableMarkup('@line: @message', ['@line' => $line, '@message' => $result->message]);
+      $line = new FormattableMarkup('@line<div class="integration-report-step-message">@message</div>', [
+        '@line' => $line,
+        '@message' => $result->message,
+      ]);
     }
 
     return [

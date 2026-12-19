@@ -141,8 +141,77 @@
       return container.innerHTML;
     },
 
+    // The text and the row class of each check status.
+    STATUSES: {
+      pass: { label: 'OK', className: 'ok', rank: 0 },
+      slow: { label: 'SLOW', className: 'warning', rank: 1 },
+      fail: { label: 'FAIL', className: 'error', rank: 2 },
+    },
+
     /**
-     * Update the status table with a check result.
+     * Find the element whose data attribute equals a value.
+     *
+     * Compares attribute values directly, so a value with selector or HTML
+     * special characters still matches its element.
+     *
+     * @param {string}  attribute  - The data attribute, such as 'statusResult'.
+     * @param {string}  value      - The value.
+     * @param {Element} [root]     - The element to search in.
+     * @return {Element | undefined} The element.
+     */
+    findByData(attribute, value, root = document) {
+      const name = attribute.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+
+      return Array.from(root.querySelectorAll(`[data-${name}]`)).find(
+        (el) => el.dataset[attribute] === String(value),
+      );
+    },
+
+    /**
+     * Show or hide the region that a toggle button controls.
+     *
+     * @param {Element} button    - The button with 'aria-controls'.
+     * @param {boolean} expanded  - Whether to show the region.
+     */
+    setExpanded(button, expanded) {
+      if (!button) {
+        return;
+      }
+
+      button.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+
+      const region = document.getElementById(
+        button.getAttribute('aria-controls'),
+      );
+
+      if (region) {
+        region.hidden = !expanded;
+      }
+    },
+
+    /**
+     * Flip the region that a toggle button controls.
+     *
+     * @param {Element} button  - The button with 'aria-controls'.
+     */
+    toggle(button) {
+      this.setExpanded(button, button.getAttribute('aria-expanded') !== 'true');
+    },
+
+    /**
+     * Returns the toggle button in the header of a check or an integration.
+     *
+     * @param {Element} element  - The check or the integration.
+     * @return {Element | null} The button.
+     */
+    headerToggle(element) {
+      return element.querySelector(
+        ':scope > .integration-report-check__header .integration-report-toggle, :scope > .integration-report-integration__header .integration-report-toggle',
+      );
+    },
+
+    /**
+     * Show a check result in its row and its integration heading.
      *
      * @param {string} status   - The check status: 'pass', 'slow' or 'fail'.
      * @param {string} checkId  - The integration plugin ID and the check ID,
@@ -151,58 +220,178 @@
      * @param {number} time     - The time the steps took, in milliseconds.
      */
     statusReceived(status, checkId, message, time) {
-      // Compare attribute values directly, so an ID with selector or HTML
-      // special characters still matches its row.
       const id = String(checkId);
-      const statusRow = Array.from(
-        document.querySelectorAll('[data-status-result]'),
-      ).find((el) => el.dataset.statusResult === id);
-      const statusDebug = Array.from(
-        document.querySelectorAll('[data-debug-result]'),
-      ).find((el) => el.dataset.debugResult === id);
-      let responseText;
+      const statusRow = this.findByData('statusResult', id);
+      const statusDebug = this.findByData('debugResult', id);
 
       if (!statusRow) {
         return;
       }
 
-      statusRow.classList.add('status-report-complete');
+      const key = Object.prototype.hasOwnProperty.call(this.STATUSES, status)
+        ? status
+        : 'fail';
+      const definition = this.STATUSES[key];
 
-      if (status === 'pass') {
-        statusRow.classList.remove('warning');
-        statusRow.classList.add('ok');
-        if (statusDebug) {
-          statusDebug.classList.remove('open');
-        }
-        responseText = 'OK';
-      } else if (status === 'slow') {
-        responseText = 'SLOW';
-      } else {
-        statusRow.classList.remove('warning');
-        statusRow.classList.add('error');
-        responseText = 'FAIL';
-        statusRow.classList.add('open');
-        if (statusDebug) {
-          statusDebug.classList.add('open');
-        }
+      statusRow.classList.remove('warning', 'ok', 'error');
+      statusRow.classList.add('status-report-complete', definition.className);
+      statusRow.dataset.status = key;
+
+      if (statusDebug) {
+        statusDebug.classList.toggle('open', key === 'fail');
       }
-
-      responseText += ` (${Number(time)}ms)`;
 
       const responseEl = statusRow.querySelector('.status-report-response');
       if (responseEl) {
-        responseEl.textContent = responseText;
+        responseEl.textContent = `${definition.label} (${Number(time)}ms)`;
       }
 
       const messageEl = statusRow.querySelector('.status-report-message');
       if (messageEl) {
+        messageEl.replaceChildren();
         messageEl.insertAdjacentHTML('beforeend', this.sanitizeHtml(message));
       }
 
-      const spinner = statusRow.querySelector('.ajax-progress');
-      if (spinner) {
-        spinner.remove();
+      const rerun = statusRow.querySelector('[data-rerun-check]');
+      if (rerun) {
+        rerun.disabled = false;
       }
+
+      const group = statusRow.closest('[data-integration]');
+
+      if (key === 'fail') {
+        this.setExpanded(this.headerToggle(statusRow), true);
+
+        if (group) {
+          this.setExpanded(this.headerToggle(group), true);
+        }
+      }
+
+      this.updateIntegration(group);
+    },
+
+    /**
+     * Show the worst status of an integration's checks in its heading.
+     *
+     * A failed check fails the integration at once. Otherwise the heading shows
+     * 'Loading...' until every check has a result.
+     *
+     * @param {Element | null} group  - The integration element.
+     */
+    updateIntegration(group) {
+      if (!group) {
+        return;
+      }
+
+      const checks = Array.from(group.querySelectorAll('[data-status-result]'));
+
+      if (checks.length === 0) {
+        return;
+      }
+
+      const done = checks.filter((check) =>
+        check.classList.contains('status-report-complete'),
+      );
+      const worst = done.reduce(
+        (current, check) =>
+          this.STATUSES[check.dataset.status].rank > this.STATUSES[current].rank
+            ? check.dataset.status
+            : current,
+        'pass',
+      );
+      const pending = done.length < checks.length;
+      const status = pending && worst !== 'fail' ? 'pending' : worst;
+
+      group.classList.remove('warning', 'ok', 'error');
+      group.dataset.status = status;
+
+      if (status !== 'pending') {
+        group.classList.add(this.STATUSES[status].className);
+      }
+
+      const statusEl = group.querySelector(
+        '.integration-report-integration__header .integration-report-status',
+      );
+      if (statusEl) {
+        statusEl.textContent =
+          status === 'pending' ? 'Loading...' : this.STATUSES[status].label;
+      }
+
+      const rerun = group.querySelector('[data-rerun-integration]');
+      if (rerun) {
+        rerun.disabled = pending;
+      }
+    },
+
+    /**
+     * Run a finished check again without reloading the page.
+     *
+     * A check that is still running is left alone, so a result of the earlier
+     * run can't land in the new one.
+     *
+     * @param {string} key  - The check key.
+     */
+    rerunCheck(key) {
+      const row = this.findByData('statusResult', key);
+      const debug = this.findByData('debugResult', key);
+      const frame = debug ? debug.querySelector('iframe') : null;
+
+      if (!row || !frame || !row.classList.contains('status-report-complete')) {
+        return;
+      }
+
+      row.classList.remove('status-report-complete', 'ok', 'error');
+      row.classList.add('warning');
+      delete row.dataset.status;
+      debug.classList.remove('open');
+
+      const responseEl = row.querySelector('.status-report-response');
+      if (responseEl) {
+        responseEl.textContent = 'Loading...';
+      }
+
+      const messageEl = row.querySelector('.status-report-message');
+      if (messageEl) {
+        messageEl.replaceChildren();
+      }
+
+      const rerun = row.querySelector('[data-rerun-check]');
+      if (rerun) {
+        rerun.disabled = true;
+      }
+
+      if (frame.dataset.browserCheck !== undefined) {
+        const state = this.browserStates.get(key);
+
+        if (state) {
+          clearTimeout(state.timer);
+        }
+
+        this.browserStates.delete(key);
+        this.startBrowserTimer(key);
+      }
+
+      // Setting 'src', even to the same URL, loads the frame again.
+      frame.setAttribute('src', frame.getAttribute('src'));
+
+      this.updateIntegration(row.closest('[data-integration]'));
+    },
+
+    /**
+     * Run every finished check of an integration again.
+     *
+     * @param {string} integrationId  - The integration plugin ID.
+     */
+    rerunIntegration(integrationId) {
+      const group = this.findByData('integration', integrationId);
+
+      if (!group) {
+        return;
+      }
+
+      group.querySelectorAll('[data-status-result]').forEach((row) => {
+        this.rerunCheck(row.dataset.statusResult);
+      });
     },
     // The postMessage type of the frames of browser checks.
     BROWSER_MESSAGE_TYPE: 'IntegrationReportBrowser',
@@ -417,9 +606,11 @@
       const items = state.steps
         .map((step) => {
           const message =
-            step.message === '' ? '' : `: ${Drupal.checkPlain(step.message)}`;
+            step.message === ''
+              ? ''
+              : `<div class="integration-report-step-message">${Drupal.checkPlain(step.message)}</div>`;
 
-          return `<li class="integration-report-step integration-report-step-${step.status}"><span class="integration-report-step-status">${labels[step.status]}</span> ${Drupal.checkPlain(step.label)} (${step.time} ms)${message}</li>`;
+          return `<li class="integration-report-step integration-report-step-${step.status}"><span class="integration-report-step-status">${labels[step.status]}</span> <span class="integration-report-step-label">${Drupal.checkPlain(step.label)}</span> <span class="integration-report-step-time">(${step.time} ms)</span>${message}</li>`;
         })
         .join('');
 
@@ -544,18 +735,37 @@
   );
 
   /**
-   * User status behavior for opening and closing status messages.
+   * Toggles, run buttons and browser check timers of the report page.
    */
   Drupal.behaviors.integrationReport = {
     attach(context) {
-      const elements = once(
-        'integration-report-open',
-        '[data-status-result]',
+      once(
+        'integration-report-toggle',
+        '.integration-report-toggle',
         context,
+      ).forEach(function addToggleHandler(button) {
+        button.addEventListener('click', function toggleRegion() {
+          Drupal.IntegrationReport.toggle(button);
+        });
+      });
+
+      once('integration-report-rerun', '[data-rerun-check]', context).forEach(
+        function addRerunHandler(button) {
+          button.addEventListener('click', function rerunCheck() {
+            Drupal.IntegrationReport.rerunCheck(button.dataset.rerunCheck);
+          });
+        },
       );
-      elements.forEach(function addClickHandler(el) {
-        el.addEventListener('click', function toggleOpen() {
-          this.classList.toggle('open');
+
+      once(
+        'integration-report-rerun',
+        '[data-rerun-integration]',
+        context,
+      ).forEach(function addRerunHandler(button) {
+        button.addEventListener('click', function rerunIntegration() {
+          Drupal.IntegrationReport.rerunIntegration(
+            button.dataset.rerunIntegration,
+          );
         });
       });
 

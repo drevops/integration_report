@@ -1,0 +1,61 @@
+{#
+/**
+ * @file
+ * Default theme implementation for an integration on the report page.
+ *
+ * Available variables:
+ * - integration_id: The integration plugin ID.
+ * - label: The name of the integration.
+ * - summary: The text under the name. The renderer filters a #description
+ *   string as markup, so the text uses this name and Twig escapes it.
+ * - region_id: The ID of the region that the heading button shows and hides.
+ * - status: 'pending' while the checks run, 'fail' when the checks could not
+ *   be loaded, or 'none' when the integration has no checks to show.
+ * - expanded: Whether the region starts open.
+ * - message: A message about the checks, or NULL.
+ * - checks: The checks, as rendered by integration-report-check.html.twig.
+ * - content: The build() output of the integration.
+ *
+ * @ingroup themeable
+ */
+#}
+{%
+  set classes = [
+    'integration-report-integration',
+    status == 'fail' ? 'error',
+  ]
+%}
+<section class="{{ classes|join(' ')|trim }}" data-integration="{{ integration_id }}">
+  <div class="integration-report-integration__header">
+    <h2 class="integration-report-integration__heading">
+      <button type="button" class="integration-report-toggle" aria-expanded="{{ expanded ? 'true' : 'false' }}" aria-controls="{{ region_id }}">
+        <span class="integration-report-integration__label">{{ label }}</span>
+        {% if summary %}
+          <span class="integration-report-integration__description">{{ summary }}</span>
+        {% endif %}
+        <span class="integration-report-status">
+          {%- if status == 'fail' -%}
+            {{ 'FAIL'|t }}
+          {%- elseif status == 'none' -%}
+            {{ 'No checks'|t }}
+          {%- else -%}
+            {{ 'Loading...'|t }}
+          {%- endif -%}
+        </span>
+      </button>
+    </h2>
+    {% if checks %}
+      <button type="button" class="button button--small integration-report-rerun" data-rerun-integration="{{ integration_id }}" disabled>
+        {{- 'Run again'|t -}}
+        <span class="visually-hidden"> {{ label }}</span>
+      </button>
+    {% endif %}
+  </div>
+  <div id="{{ region_id }}" class="integration-report-integration__region"{{ expanded ? '' : ' hidden' }}>
+    {% if message %}
+      <p class="integration-report-message">{{ message }}</p>
+    {% endif %}
+    {{ checks }}
+    {{ content }}
+  </div>
+</section>

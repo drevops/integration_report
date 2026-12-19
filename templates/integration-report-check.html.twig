@@ -1,0 +1,49 @@
+{#
+/**
+ * @file
+ * Default theme implementation for a check on the report page.
+ *
+ * The report page script fills the status and the steps when the check's
+ * frame posts its result.
+ *
+ * Available variables:
+ * - check_key: The integration plugin ID and the check ID, joined by '/'.
+ * - label: The name of the check.
+ * - summary: The text under the name. The renderer filters a #description
+ *   string as markup, so the text uses this name and Twig escapes it.
+ * - region_id: The ID of the region that the heading button shows and hides.
+ * - last_run: The line about the last scheduled run, or NULL for none.
+ * - last_run_status: The status of the last scheduled run: 'pass', 'slow',
+ *   'fail' or 'skipped', or an empty string for none.
+ * - frame: The frame that runs the check.
+ *
+ * @ingroup themeable
+ */
+#}
+<div class="integration-report-check warning" data-status-result="{{ check_key }}">
+  <div class="integration-report-check__header">
+    <h3 class="integration-report-check__heading">
+      <button type="button" class="integration-report-toggle" aria-expanded="false" aria-controls="{{ region_id }}">
+        <span class="integration-report-check__label">{{ label }}</span>
+        {% if summary %}
+          <span class="integration-report-check__description">{{ summary }}</span>
+        {% endif %}
+        <span class="integration-report-check__result">
+          <span class="ajax-progress ajax-progress-throbber"><span class="throbber">&nbsp;</span></span>
+          <span class="integration-report-status status-report-response">{{ 'Loading...'|t }}</span>
+        </span>
+      </button>
+    </h3>
+    <button type="button" class="button button--small integration-report-rerun" data-rerun-check="{{ check_key }}" disabled>
+      {{- 'Run again'|t -}}
+      <span class="visually-hidden"> {{ label }}</span>
+    </button>
+  </div>
+  <div id="{{ region_id }}" class="integration-report-check__region" hidden>
+    <div class="integration-report-steps status-report-message"></div>
+    {% if last_run %}
+      <p class="integration-report-last-run integration-report-last-run--{{ last_run_status }}">{{ last_run }}</p>
+    {% endif %}
+    {{ frame }}
+  </div>
+</div>
