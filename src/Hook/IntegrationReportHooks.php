@@ -32,6 +32,42 @@ class IntegrationReportHooks {
   }
 
   /**
+   * Implements hook_theme().
+   *
+   * @return array<string, array<string, mixed>>
+   *   The theme hooks of the report page.
+   */
+  #[Hook('theme')]
+  public function theme(): array {
+    return [
+      'integration_report_integration' => [
+        'variables' => [
+          'integration_id' => '',
+          'label' => '',
+          'summary' => '',
+          'region_id' => '',
+          'status' => 'pending',
+          'expanded' => FALSE,
+          'message' => NULL,
+          'checks' => [],
+          'content' => [],
+        ],
+      ],
+      'integration_report_check' => [
+        'variables' => [
+          'check_key' => '',
+          'label' => '',
+          'summary' => '',
+          'region_id' => '',
+          'last_run' => NULL,
+          'last_run_status' => '',
+          'frame' => [],
+        ],
+      ],
+    ];
+  }
+
+  /**
    * Implements hook_mail().
    */
   #[Hook('mail')]

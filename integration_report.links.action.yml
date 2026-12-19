@@ -1,0 +1,5 @@
+integration_report.settings:
+  title: 'Scheduled run settings'
+  route_name: integration_report.settings
+  appears_on:
+    - integration_report.overview

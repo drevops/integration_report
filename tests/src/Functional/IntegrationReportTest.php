@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\integration_report\Functional;
 
+use Drupal\integration_report\Result\ResultStatus;
+use Drupal\integration_report\Storage\ResultStoreInterface;
+use Drupal\integration_report\Storage\StoredResult;
 use Drupal\Tests\BrowserTestBase;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -48,15 +51,85 @@ class IntegrationReportTest extends BrowserTestBase {
     $this->assertSession()->pageTextContains('The home page answers and shows its heading.');
     $this->assertSession()->pageTextContains('Example browser check');
 
-    $this->assertSession()->elementsCount('css', 'tr.integration-report-integration', 4);
-    $this->assertSession()->elementsCount('css', 'tr[data-status-result]', 5);
-    $this->assertSession()->elementExists('css', 'tr[data-status-result="integration_report_example_site/home_page"]');
-    $this->assertSession()->elementExists('css', 'tr[data-status-result="integration_report_example_site/content_type"]');
-    $this->assertSession()->elementExists('css', 'iframe[src$="/admin/reports/integrations/integration_report_example_site/home_page"]');
-    $this->assertSession()->elementExists('css', 'iframe[src$="/admin/reports/integrations/integration_report_test_payload/payload"]');
+    $this->assertSession()->elementsCount('css', 'section.integration-report-integration', 4);
+    $this->assertSession()->elementsCount('css', '.integration-report-check[data-status-result]', 5);
+    $this->assertSession()->elementExists('css', 'section[data-integration="integration_report_example_site"] [data-status-result="integration_report_example_site/home_page"]');
+    $this->assertSession()->elementExists('css', 'section[data-integration="integration_report_example_site"] [data-status-result="integration_report_example_site/content_type"]');
+    $this->assertSession()->elementExists('css', '[data-status-result="integration_report_example_site/home_page"] iframe[src$="/admin/reports/integrations/integration_report_example_site/home_page"]');
+    $this->assertSession()->elementExists('css', '[data-status-result="integration_report_test_payload/payload"] iframe[src$="/admin/reports/integrations/integration_report_test_payload/payload"]');
     $this->assertSession()->elementExists('css', 'iframe[sandbox="allow-scripts"][data-browser-check="integration_report_example_browser/echo"][src$="/admin/reports/integrations/integration_report_example_browser/echo/browser"]');
     $this->assertSession()->elementNotExists('css', 'script[src*="example-browser-check.js"]');
-    $this->assertSession()->pageTextContains('Optional footer markup from the example site integration');
+    $this->assertSession()->elementTextContains('css', 'section[data-integration="integration_report_example_site"] .integration-report-integration__region', 'Optional footer markup from the example site integration');
+    $this->assertSession()->elementsCount('css', '[data-rerun-integration][disabled]', 4);
+    $this->assertSession()->elementsCount('css', '[data-rerun-check][disabled]', 5);
+    $this->assertSession()->elementTextContains('css', '[data-rerun-check="integration_report_example_site/home_page"] .visually-hidden', 'Home page');
+    $this->assertSession()->elementNotExists('css', '.integration-report-last-run');
+
+    // Every toggle is a button that controls a region with a matching ID, and
+    // every region starts collapsed.
+    $toggles = $this->getSession()->getPage()->findAll('css', 'button.integration-report-toggle');
+    $this->assertCount(9, $toggles);
+
+    foreach ($toggles as $toggle) {
+      $this->assertSame('false', $toggle->getAttribute('aria-expanded'));
+      $region_id = (string) $toggle->getAttribute('aria-controls');
+      $this->assertNotSame('', $region_id);
+      $this->assertSession()->elementsCount('css', '[id="' . $region_id . '"][hidden]', 1);
+    }
+  }
+
+  /**
+   * Test that labels and descriptions are escaped on the report page.
+   */
+  public function testReportPageEscapesLabels(): void {
+    \Drupal::state()->set('integration_report_test.info_alter', [
+      'integration_report_test_bystander' => [
+        'label' => '<em class="xss-label">Bystander</em>',
+        'description' => '<img src="" class="xss-description">',
+      ],
+    ]);
+    \Drupal::service('plugin.manager.integration_report.integration')->clearCachedDefinitions();
+
+    $this->logInWithPermission();
+    $this->drupalGet('/admin/reports/integrations');
+
+    $this->assertSession()->responseContains('&lt;em class=&quot;xss-label&quot;&gt;Bystander&lt;/em&gt;');
+    $this->assertSession()->elementNotExists('css', '.xss-label');
+    $this->assertSession()->elementNotExists('css', '.xss-description');
+  }
+
+  /**
+   * Test that a check shows the result of its last scheduled run.
+   */
+  public function testReportPageLastScheduledRun(): void {
+    $time = \Drupal::time()->getRequestTime() - 900;
+    \Drupal::service(ResultStoreInterface::class)->set('integration_report_test_bystander', 'bystander', new StoredResult(ResultStatus::Fail, $time, 12, 'Always fails', 'The service said <b>no</b>.'));
+
+    $this->logInWithPermission();
+    $this->drupalGet('/admin/reports/integrations');
+
+    $selector = '[data-status-result="integration_report_test_bystander/bystander"] .integration-report-last-run.integration-report-last-run--fail';
+    $this->assertSession()->elementsCount('css', '.integration-report-last-run', 1);
+    $this->assertSession()->elementTextContains('css', $selector, 'Last scheduled run: FAIL, 15 minutes ago.');
+    $this->assertSession()->elementTextContains('css', $selector, 'Always fails: The service said <b>no</b>.');
+    $this->assertSession()->elementNotExists('css', $selector . ' b');
+  }
+
+  /**
+   * Test the link from the report page to the settings form.
+   */
+  public function testSettingsLocalAction(): void {
+    \Drupal::service('module_installer')->install(['block']);
+    $this->drupalPlaceBlock('local_actions_block');
+    $this->logInWithPermission();
+    $this->drupalGet('/admin/reports/integrations');
+    $this->assertSession()->linkNotExists('Scheduled run settings');
+
+    $account = $this->drupalCreateUser(['access integration report', 'administer integration report']);
+    $this->assertNotEmpty($account);
+    $this->drupalLogin($account);
+    $this->drupalGet('/admin/reports/integrations');
+    $this->assertSession()->linkByHrefExists('/admin/config/system/integration-report');
   }
 
   /**

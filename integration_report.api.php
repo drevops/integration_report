@@ -159,7 +159,7 @@ class IntegrationReportExamplePaymentsIntegration extends IntegrationBase {
   }
 
   /**
-   * Content to show below the status table.
+   * Content to show below the checks of the integration.
    *
    * Optional, not required for most integrations. The renderer filters
    * '#markup' with Xss::filterAdmin(). Scripts go in a browser check.

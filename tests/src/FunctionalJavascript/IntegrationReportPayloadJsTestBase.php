@@ -82,6 +82,18 @@ abstract class IntegrationReportPayloadJsTestBase extends IntegrationReportJsTes
   }
 
   /**
+   * Returns the 'aria-expanded' value of the toggle of a check or integration.
+   *
+   * @param string $selector
+   *   The selector of the check or the integration.
+   */
+  protected function toggleState(string $selector): string {
+    $script = 'document.querySelector(' . json_encode($selector) . ').querySelector(".integration-report-toggle").getAttribute("aria-expanded")';
+
+    return (string) $this->getSession()->evaluateScript($script);
+  }
+
+  /**
    * Counts the elements in the page that match a selector.
    */
   protected function countElements(string $selector): int {

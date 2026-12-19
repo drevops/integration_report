@@ -3,3 +3,8 @@ integration_report.overview:
   description: 'Report on availability status of 3rd-party endpoints.'
   route_name: integration_report.overview
   parent: system.admin_reports
+integration_report.settings:
+  title: 'Integration report'
+  description: 'Schedule the integration checks and set who gets their notifications.'
+  route_name: integration_report.settings
+  parent: system.admin_config_system

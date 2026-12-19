@@ -31,13 +31,13 @@
 
 ## Features
 
-- **All checks on 1 page** - **Reports > Integration report**, at `/admin/reports/integrations`, lists every integration.
+- **All checks on 1 page** - **Reports > Integration report**, at `/admin/reports/integrations`, groups the checks under their integrations and runs a check again on request.
 - **Plugin per integration** - An integration is 1 plugin class with an `#[Integration]` attribute, and it needs no service definition.
 - **Typed checks and steps** - An integration defines its checks with a typed builder, and each check runs its steps in order.
 - **Ready-made steps** - Shipped step classes check an HTTP status or the text of a response, and a custom step is 1 PHP method.
 - **Isolated checks** - Each check runs in its own `<iframe>`, which suits checks that redirect, such as single sign-on (SSO).
 - **Browser checks** - A browser check runs a script in a sandboxed `<iframe>`, such as a vendor's JavaScript. The script can ask the site to run named server calls.
-- **Scheduled runs and alerts** - Cron runs the server steps of your checks and emails you when a check starts failing or recovers.
+- **Scheduled runs and alerts** - Cron runs the server steps of your checks and emails you when a check starts failing or recovers. A settings form sets the schedule and the recipients.
 - **Per-environment checks** - An integration or a single check can stay off the page, such as in production.
 - **Alter hook** - Another module can hide or reorder integrations with `hook_integration_report_info_alter()`.
 
@@ -56,7 +56,7 @@ drush pm:install integration_report
 2. Add an integration for each service you want to check, as [Add an integration](#add-an-integration) describes.
 3. Open **Reports > Integration report** at `/admin/reports/integrations`.
 
-Integration Report has no settings page. To run the checks on a schedule, follow [Scheduled runs and notifications](#scheduled-runs-and-notifications).
+To run the checks on a schedule, grant the **Administer integration report** permission to the roles that set it up, and follow [Scheduled runs and notifications](#scheduled-runs-and-notifications).
 
 ## Usage
 
@@ -64,9 +64,9 @@ The report page is built from 3 levels:
 
 | Level | What it is | Example | On the page |
 |---|---|---|---|
-| Integration | 1 outside system your site depends on, defined by 1 plugin class | Stripe | A heading row |
-| Check | 1 part of the integration that can break on its own | Payments API | A row with a result |
-| Step | 1 test inside a check, with 1 result | API answers with HTTP 200 | A line in the row's messages |
+| Integration | 1 outside system your site depends on, defined by 1 plugin class | Stripe | A heading with the worst result of its checks |
+| Check | 1 part of the integration that can break on its own | Payments API | A row under the heading, with a result and the time |
+| Step | 1 test inside a check, with 1 result | API answers with HTTP 200 | A line in the expanded row, with its result, time and message |
 
 ### Add an integration
 
@@ -112,9 +112,9 @@ To add an integration that checks an API from your module `my_module`:
    drush cache:rebuild
    ```
 
-3. Open `/admin/reports/integrations`. Confirm that the **Health endpoint** row under **My API** shows **OK** and the time. Click the row to see the result of each step.
+3. Open `/admin/reports/integrations`. Confirm that the **My API** heading shows **OK**. Click the heading, then click the **Health endpoint** row to see the result of each step.
 
-To add content below the table, return a render array from `build()`. [How the page handles report output](#how-the-page-handles-report-output) covers what the page escapes.
+To add content below the checks of an integration, return a render array from `build()`. [How the page handles report output](#how-the-page-handles-report-output) covers what the page escapes.
 
 ### Write steps
 
@@ -169,7 +169,7 @@ An integration implements `define()` and can also override the following methods
 | Method | Default | Description |
 |---|---|---|
 | `access()` | `TRUE` | If `FALSE`, the page leaves the integration out and its check URLs return 403. |
-| `build()` | Empty | A render array that the page shows below the table. |
+| `build()` | Empty | A render array that the page shows below the checks of the integration. |
 
 `IntegrationBase` autowires each constructor argument after the first 3 by its type, so an integration that needs a service adds it to its constructor and needs no `create()` method.
 
@@ -257,15 +257,23 @@ The report page forwards only the server call names that the check lists. To tak
 
 ### Results
 
-Each check row starts amber with **Loading...** in its **Result** column. The steps run in order, and the row changes after they finish:
+The page lists each integration as a collapsed heading with its checks under it. Each check row starts amber with **Loading...**. The steps run in order, and the row changes after they finish:
 
-| Steps | Row | **Result** column |
+| Steps | Row | Result |
 |---|---|---|
 | Every step passes in less than the slow time | Green | **OK** and the time |
 | Every step passes, but they take the slow time or longer | Amber | **SLOW** and the time |
-| A step fails | Red, with its messages open | **FAIL** and the time |
+| A step fails | Red, expanded to its steps | **FAIL** and the time |
 
-After a step fails, the remaining steps of the check don't run, and the row lists them as **Skipped**. Click a row to show or hide its step results.
+After a step fails, the remaining steps of the check don't run, and the row lists them as **Skipped**. Each step shows its result, its time and its message.
+
+The integration heading shows the worst result of its checks. It shows **FAIL** when any check fails, even while its other checks run. Until then, it shows **Loading...** while any check runs. A failing check also expands its integration.
+
+To show or hide what's under a heading or a row, click it or focus it and press <kbd>Enter</kbd> or <kbd>Space</kbd>. Each heading and row reports its state to screen readers through `aria-expanded`.
+
+To run a check again without reloading the page, click its **Run again** button. The **Run again** button of an integration runs all its checks. Each button stays disabled while its checks run.
+
+A check that a [scheduled run](#scheduled-runs-and-notifications) ran also shows its last result when you expand it, such as **Last scheduled run: FAIL, 15 minutes ago. Token check: The site rejected the token.**
 
 ### Scheduled runs and notifications
 
@@ -280,6 +288,8 @@ A check that stays failing sends nothing more, so a long outage sends 2 emails: 
 
 Each request that a step sends through `$context->http()` stops at the step time limit, so a slow service can't stall cron. The limit applies to HTTP requests only. A step's own PHP code and an HTTP client that the integration injects run without it.
 
+To change the settings, open **Configuration > System > Integration report** at `/admin/config/system/integration-report`. The form needs the **Administer integration report** permission, which Drupal marks as restricted. The report page links to the form as **Scheduled run settings** for users with that permission. When you save, the form keeps the `include` entries of integrations that this site doesn't have, so config that you share between environments keeps them.
+
 The `integration_report.settings` config holds the following settings:
 
 | Setting | Default | Description |
@@ -290,7 +300,7 @@ The `integration_report.settings` config holds the following settings:
 | `recipients` | `[]` | Email addresses that get the notifications. Each address gets its own email. |
 | `digest` | `false` | If `true`, each notification also lists every other check that is still failing. If `false`, it lists only the checks that changed. |
 
-To run every check each hour and email 2 people:
+To run every check each hour and email 2 people from the command line:
 
 1. Set the interval in seconds:
 
@@ -409,7 +419,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for local development, building the site,
 
 ## Security
 
-Every page of the module requires the **Access integration report** permission. The page lists your site's integrations and runs their checks on each visit, so grant the permission only to trusted roles.
+The report page and its check URLs require the **Access integration report** permission. The page lists your site's integrations and runs their checks on each visit, so grant the permission only to trusted roles. The settings form requires the **Administer integration report** permission. The form sets who gets the notification emails, so grant this permission only to trusted roles too.
 
 ### How the page handles report output
 

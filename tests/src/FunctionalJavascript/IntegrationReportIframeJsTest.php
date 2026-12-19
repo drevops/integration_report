@@ -42,8 +42,8 @@ class IntegrationReportIframeJsTest extends IntegrationReportJsTestBase {
     $this->createAutoScreenshot();
 
     $page = $this->getSession()->getPage();
-    $this->assertNotNull($page->find('css', 'table.integration-report-table'), 'Integration report table is present.');
-    $this->assertCount(2, $page->findAll('css', 'tr.integration-report-integration'));
+    $this->assertNotNull($page->find('css', '.integration-report'), 'Integration report is present.');
+    $this->assertCount(2, $page->findAll('css', 'section.integration-report-integration'));
 
     foreach (static::CHECKS as $key => $frame_path) {
       $row = $page->find('css', '[data-status-result="' . $key . '"]');
@@ -60,20 +60,21 @@ class IntegrationReportIframeJsTest extends IntegrationReportJsTestBase {
     foreach (array_keys(static::CHECKS) as $key) {
       $row = $page->find('css', '[data-status-result="' . $key . '"]');
       $this->assertTrue($row->hasClass('ok') || $row->hasClass('error') || $row->hasClass('warning'), sprintf('Row for %s resolved.', $key));
-      $this->assertStringContainsString('ms)', $row->find('css', '.status-report-response')->getText(), sprintf('Row for %s shows the time.', $key));
-      $this->assertNull($row->find('css', '.ajax-progress'), sprintf('Row for %s has no throbber.', $key));
+      $this->assertStringContainsString('ms)', $this->elementText('[data-status-result="' . $key . '"] .status-report-response'), sprintf('Row for %s shows the time.', $key));
+      $this->assertSame('none', $this->getSession()->evaluateScript('getComputedStyle(document.querySelector(' . json_encode('[data-status-result="' . $key . '"] .ajax-progress') . ')).display'), sprintf('Row for %s hides its throbber.', $key));
       $this->assertGreaterThanOrEqual(1, count($row->findAll('css', 'li.integration-report-step')), sprintf('Row for %s lists its steps.', $key));
     }
 
-    $selector = json_encode('[data-status-result="' . array_key_first(static::CHECKS) . '"]');
-    $row = $page->find('css', '[data-status-result="' . array_key_first(static::CHECKS) . '"]');
+    $toggle = $page->find('css', '[data-status-result="' . array_key_first(static::CHECKS) . '"] .integration-report-toggle');
+    $this->assertNotNull($toggle);
 
     // A JavaScript click avoids WebDriver compatibility issues.
-    $was_open = $row->hasClass('open');
+    $selector = json_encode('[data-status-result="' . array_key_first(static::CHECKS) . '"] .integration-report-toggle');
+    $was_expanded = $toggle->getAttribute('aria-expanded');
     $this->getSession()->executeScript('document.querySelector(' . $selector . ').click()');
-    $this->assertSame(!$was_open, $row->hasClass('open'), 'A click toggles the row.');
+    $this->assertNotSame($was_expanded, $toggle->getAttribute('aria-expanded'), 'A click toggles the row.');
     $this->getSession()->executeScript('document.querySelector(' . $selector . ').click()');
-    $this->assertSame($was_open, $row->hasClass('open'), 'A second click toggles it back.');
+    $this->assertSame($was_expanded, $toggle->getAttribute('aria-expanded'), 'A second click toggles it back.');
   }
 
 }

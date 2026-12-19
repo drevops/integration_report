@@ -75,7 +75,7 @@ interface IntegrationInterface extends PluginInspectionInterface {
   public function getCheck(string $id): ?CheckDefinition;
 
   /**
-   * Returns content to show below the status table.
+   * Returns content to show below the checks of the integration.
    *
    * @return array<mixed>
    *   A render array, or an empty array for none.

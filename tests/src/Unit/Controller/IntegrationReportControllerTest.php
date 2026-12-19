@@ -5,9 +5,13 @@ declare(strict_types=1);
 namespace Drupal\Tests\integration_report\Unit\Controller;
 
 use Drupal\Component\Serialization\Json;
+use Drupal\Component\Utility\Html;
 use Drupal\Core\Access\CsrfRequestHeaderAccessCheck;
 use Drupal\Core\Access\CsrfTokenGenerator;
+use Drupal\Core\Datetime\DateFormatterInterface;
+use Drupal\Core\Datetime\FormattedDateDiff;
 use Drupal\Core\Logger\LoggerChannelFactoryInterface;
+use Drupal\Core\Render\Element;
 use Drupal\Core\Render\Markup;
 use Drupal\Core\Render\RendererInterface;
 use Drupal\Core\Routing\UrlGeneratorInterface;
@@ -18,10 +22,13 @@ use Drupal\integration_report\Definition\CheckDefinition;
 use Drupal\integration_report\IntegrationInterface;
 use Drupal\integration_report\IntegrationPluginManagerInterface;
 use Drupal\integration_report\Result\CheckResult;
+use Drupal\integration_report\Result\ResultStatus;
 use Drupal\integration_report\Result\StepResult;
 use Drupal\integration_report\Runner\CheckRunnerInterface;
 use Drupal\integration_report\ServerCall\ServerCallHandlerInterface;
 use Drupal\integration_report\ServerCall\ServerCallResponse;
+use Drupal\integration_report\Storage\ResultStoreInterface;
+use Drupal\integration_report\Storage\StoredResult;
 use Drupal\Tests\UnitTestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -77,6 +84,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
     $container->set('string_translation', $this->getStringTranslationStub());
     $container->set('url_generator', $url_generator);
     \Drupal::setContainer($container);
+    Html::resetSeenIds();
   }
 
   /**
@@ -101,7 +109,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
       return '<ul><li>rendered</li></ul>';
     });
 
-    $controller = new IntegrationReportController($this->createManager(['stripe' => $integration]), $runner, $renderer, $this->createCsrfToken());
+    $controller = new IntegrationReportController($this->createManager(['stripe' => $integration]), $runner, $renderer, $this->createCsrfToken(), $this->createResultStore(), $this->createDateFormatter());
     $response = $controller->runCheck('stripe', 'api');
     $content = (string) $response->getContent();
 
@@ -136,7 +144,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
     $runner = $this->createMock(CheckRunnerInterface::class);
     $runner->method('run')->willReturn(new CheckResult('api', $step_results, $slow_after));
 
-    $controller = new IntegrationReportController($this->createManager(['stripe' => $integration]), $runner, $this->createMock(RendererInterface::class), $this->createCsrfToken());
+    $controller = new IntegrationReportController($this->createManager(['stripe' => $integration]), $runner, $this->createMock(RendererInterface::class), $this->createCsrfToken(), $this->createResultStore(), $this->createDateFormatter());
     $payload = $this->extractPayload((string) $controller->runCheck('stripe', 'api')->getContent());
 
     $this->assertSame($expected, $payload['status']);
@@ -181,7 +189,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
       return '';
     });
 
-    $controller = new IntegrationReportController($this->createManager(['stripe' => $integration]), $runner, $renderer, $this->createCsrfToken());
+    $controller = new IntegrationReportController($this->createManager(['stripe' => $integration]), $runner, $renderer, $this->createCsrfToken(), $this->createResultStore(), $this->createDateFormatter());
     $controller->runCheck('stripe', 'api');
 
     $this->assertCount(1, $items);
@@ -196,14 +204,15 @@ class IntegrationReportControllerTest extends UnitTestCase {
    *   The step result, the expected item markup and the expected class.
    */
   public static function dataProviderRunCheckStepItems(): array {
-    $status = '<span class="integration-report-step-status">%s</span> ';
+    $line = '<span class="integration-report-step-status">%s</span> <span class="integration-report-step-label">%s</span> <span class="integration-report-step-time">(%d ms)</span>';
+    $message = '<div class="integration-report-step-message">%s</div>';
 
     return [
-      'pass without message' => [StepResult::pass()->forStep('a', 'API answers', 12), sprintf($status, 'Passed') . 'API answers (12 ms)', 'integration-report-step-pass'],
-      'pass with empty message' => [StepResult::pass('')->forStep('a', 'API answers', 12), sprintf($status, 'Passed') . 'API answers (12 ms)', 'integration-report-step-pass'],
-      'fail with plain message' => [StepResult::fail('Got <b>500</b> & more')->forStep('a', 'API answers', 3), sprintf($status, 'Failed') . 'API answers (3 ms): Got &lt;b&gt;500&lt;/b&gt; &amp; more', 'integration-report-step-fail'],
-      'markup message' => [StepResult::pass(Markup::create('<em>fine</em>'))->forStep('a', 'API answers', 1), sprintf($status, 'Passed') . 'API answers (1 ms): <em>fine</em>', 'integration-report-step-pass'],
-      'skipped' => [StepResult::skipped('Not run.')->forStep('b', 'Key <accepted>', 0), sprintf($status, 'Skipped') . 'Key &lt;accepted&gt; (0 ms): Not run.', 'integration-report-step-skipped'],
+      'pass without message' => [StepResult::pass()->forStep('a', 'API answers', 12), sprintf($line, 'Passed', 'API answers', 12), 'integration-report-step-pass'],
+      'pass with empty message' => [StepResult::pass('')->forStep('a', 'API answers', 12), sprintf($line, 'Passed', 'API answers', 12), 'integration-report-step-pass'],
+      'fail with plain message' => [StepResult::fail('Got <b>500</b> & more')->forStep('a', 'API answers', 3), sprintf($line, 'Failed', 'API answers', 3) . sprintf($message, 'Got &lt;b&gt;500&lt;/b&gt; &amp; more'), 'integration-report-step-fail'],
+      'markup message' => [StepResult::pass(Markup::create('<em>fine</em>'))->forStep('a', 'API answers', 1), sprintf($line, 'Passed', 'API answers', 1) . sprintf($message, '<em>fine</em>'), 'integration-report-step-pass'],
+      'skipped' => [StepResult::skipped('Not run.')->forStep('b', 'Key <accepted>', 0), sprintf($line, 'Skipped', 'Key &lt;accepted&gt;', 0) . sprintf($message, 'Not run.'), 'integration-report-step-skipped'],
     ];
   }
 
@@ -218,7 +227,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
     $renderer = $this->createMock(RendererInterface::class);
     $renderer->method('renderInIsolation')->willReturn(Markup::create('</script><script>window.xss=1</script>'));
 
-    $controller = new IntegrationReportController($this->createManager(['stripe' => $integration]), $runner, $renderer, $this->createCsrfToken());
+    $controller = new IntegrationReportController($this->createManager(['stripe' => $integration]), $runner, $renderer, $this->createCsrfToken(), $this->createResultStore(), $this->createDateFormatter());
     $content = (string) $controller->runCheck('stripe', 'api')->getContent();
 
     $this->assertSame(1, substr_count($content, '</script>'));
@@ -237,7 +246,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
     $runner = $this->createMock(CheckRunnerInterface::class);
     $runner->expects($this->never())->method('run');
 
-    $controller = new IntegrationReportController($this->createManager([]), $runner, $this->createMock(RendererInterface::class), $this->createCsrfToken());
+    $controller = new IntegrationReportController($this->createManager([]), $runner, $this->createMock(RendererInterface::class), $this->createCsrfToken(), $this->createResultStore(), $this->createDateFormatter());
     $response = $controller->runCheck($integration_id, 'api');
 
     $this->assertSame(400, $response->getStatusCode());
@@ -273,7 +282,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
     $runner = $this->createMock(CheckRunnerInterface::class);
     $runner->expects($this->never())->method('run');
 
-    $controller = new IntegrationReportController($this->createManager(['stripe' => $integration]), $runner, $this->createMock(RendererInterface::class), $this->createCsrfToken());
+    $controller = new IntegrationReportController($this->createManager(['stripe' => $integration]), $runner, $this->createMock(RendererInterface::class), $this->createCsrfToken(), $this->createResultStore(), $this->createDateFormatter());
 
     $this->expectException(AccessDeniedHttpException::class);
     $controller->runCheck('stripe', 'api');
@@ -301,7 +310,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
     $runner = $this->createMock(CheckRunnerInterface::class);
     $runner->expects($this->never())->method('run');
 
-    $controller = new IntegrationReportController($this->createManager(['stripe' => $integration]), $runner, $this->createMock(RendererInterface::class), $this->createCsrfToken());
+    $controller = new IntegrationReportController($this->createManager(['stripe' => $integration]), $runner, $this->createMock(RendererInterface::class), $this->createCsrfToken(), $this->createResultStore(), $this->createDateFormatter());
 
     $this->expectException(NotFoundHttpException::class);
     $controller->runCheck('stripe', 'missing');
@@ -320,10 +329,12 @@ class IntegrationReportControllerTest extends UnitTestCase {
     $container->set(CheckRunnerInterface::class, $this->createMock(CheckRunnerInterface::class));
     $container->set(RendererInterface::class, $this->createMock(RendererInterface::class));
     $container->set(CsrfTokenGenerator::class, $this->createCsrfToken());
+    $container->set(ResultStoreInterface::class, $this->createResultStore());
+    $container->set(DateFormatterInterface::class, $this->createDateFormatter());
 
     $build = IntegrationReportController::create($container)->overview();
 
-    $this->assertSame([], $build['table']['#rows'], 'The controller reads integrations from the injected manager.');
+    $this->assertArrayHasKey('empty', $build['integrations'], 'The controller reads integrations from the injected manager.');
   }
 
   /**
@@ -332,19 +343,19 @@ class IntegrationReportControllerTest extends UnitTestCase {
   public function testOverviewEmpty(): void {
     $build = $this->createController($this->createManager([]))->overview();
 
-    $this->assertSame('table', $build['table']['#theme']);
-    $this->assertSame([], $build['table']['#rows']);
-    $this->assertSame(['integration-report-table'], $build['table']['#attributes']['class']);
-    $this->assertSame([], $build['integrations']);
+    $this->assertSame('container', $build['integrations']['#type']);
+    $this->assertSame(['integration-report'], $build['integrations']['#attributes']['class']);
+    $this->assertSame(['empty'], Element::children($build['integrations']));
+    $this->assertSame('No integrations found.', (string) $build['integrations']['empty']['#value']);
     $this->assertSame(['integration_report/integration_report'], $build['#attached']['library']);
     $this->assertArrayNotHasKey('drupalSettings', $build['#attached'], 'A page without browser checks gets no CSRF token.');
     $this->assertSame(0, $build['#cache']['max-age']);
   }
 
   /**
-   * Test overview rows keep the manager order and skip denied items.
+   * Test overview groups keep the manager order and skip denied items.
    */
-  public function testOverviewRows(): void {
+  public function testOverviewGroups(): void {
     $first = $this->createIntegration('first', [
       'label' => 'First <em>name</em>',
       'description' => 'First & description',
@@ -360,26 +371,85 @@ class IntegrationReportControllerTest extends UnitTestCase {
     $second = $this->createIntegration('second', ['checks' => [$this->createCheck('api')]]);
 
     $build = $this->createController($this->createManager(['first' => $first, 'denied' => $denied, 'second' => $second]))->overview();
-    $rows = $build['table']['#rows'];
+    $groups = $build['integrations'];
 
-    $this->assertCount(5, $rows);
+    $this->assertSame(['first', 'second'], Element::children($groups));
 
-    $this->assertSame(['integration-report-integration'], $rows[0]['class']);
-    $this->assertSame('first', $rows[0]['data-integration']);
-    $this->assertSame(3, $rows[0]['data'][0]['colspan']);
-    $this->assertSame('<strong>First &lt;em&gt;name&lt;/em&gt;</strong><br />First &amp; description', (string) $rows[0]['data'][0]['data']);
+    $group = $groups['first'];
+    $this->assertSame('integration_report_integration', $group['#theme']);
+    $this->assertSame('first', $group['#integration_id']);
+    $this->assertSame('First <em>name</em>', $group['#label'], 'Twig escapes the label.');
+    $this->assertSame('First & description', $group['#summary']);
+    $this->assertSame('integration-report-first-checks', $group['#region_id']);
+    $this->assertSame('pending', $group['#status']);
+    $this->assertFalse($group['#expanded']);
+    $this->assertNull($group['#message']);
+    $this->assertSame(['api', 'webhooks'], array_keys($group['#checks']));
 
-    $this->assertSame('first/api', $rows[1]['data-status-result']);
-    $this->assertSame(['warning'], $rows[1]['class']);
-    $this->assertSame('<strong>API &lt;b&gt;check&lt;/b&gt;</strong><br />API &amp; description', (string) $rows[1]['data'][1]['data']);
-    $this->assertSame('Loading...', (string) $rows[1]['data'][2]['data']);
+    $check = $group['#checks']['api'];
+    $this->assertSame('integration_report_check', $check['#theme']);
+    $this->assertSame('first/api', $check['#check_key']);
+    $this->assertSame('API <b>check</b>', $check['#label']);
+    $this->assertSame('API & description', $check['#summary']);
+    $this->assertSame('integration-report-first-api-steps', $check['#region_id']);
+    $this->assertNull($check['#last_run']);
+    $this->assertSame('', $check['#last_run_status']);
 
-    $this->assertSame('first/webhooks', $rows[2]['data-status-result']);
-    $this->assertSame('second', $rows[3]['data-integration']);
-    $this->assertSame('second/api', $rows[4]['data-status-result']);
+    $this->assertSame('first/webhooks', $group['#checks']['webhooks']['#check_key']);
+    $this->assertSame(['api'], array_keys($groups['second']['#checks']));
+    $this->assertNotSame($group['#region_id'], $groups['second']['#region_id'], 'Each region has its own ID.');
+  }
 
-    $this->assertSame(['first', 'second'], array_keys($build['integrations']));
-    $this->assertSame(['api', 'webhooks'], array_keys($build['integrations']['first']['checks']));
+  /**
+   * Test an integration whose checks all lack access.
+   */
+  public function testOverviewIntegrationWithoutChecks(): void {
+    $integration = $this->createIntegration('hidden', ['checks' => [$this->createCheck('api', FALSE)]]);
+
+    $group = $this->createController($this->createManager(['hidden' => $integration]))->overview()['integrations']['hidden'];
+
+    $this->assertSame('none', $group['#status']);
+    $this->assertSame([], $group['#checks']);
+  }
+
+  /**
+   * Test that a check shows the result of its last scheduled run.
+   *
+   * @param \Drupal\integration_report\Storage\StoredResult $result
+   *   The stored result.
+   * @param string $expected
+   *   The expected line.
+   * @param bool $as_object
+   *   Whether the date formatter returns a FormattedDateDiff object.
+   */
+  #[DataProvider('dataProviderOverviewLastRun')]
+  public function testOverviewLastRun(StoredResult $result, string $expected, bool $as_object = FALSE): void {
+    $integration = $this->createIntegration('stripe', ['checks' => [$this->createCheck('api'), $this->createCheck('webhooks')]]);
+    $controller = new IntegrationReportController($this->createManager(['stripe' => $integration]), $this->createMock(CheckRunnerInterface::class), $this->createMock(RendererInterface::class), $this->createCsrfToken(), $this->createResultStore(['stripe/api' => $result]), $this->createDateFormatter($as_object));
+
+    $checks = $controller->overview()['integrations']['stripe']['#checks'];
+
+    $this->assertSame($expected, (string) $checks['api']['#last_run']);
+    $this->assertSame($result->status->value, $checks['api']['#last_run_status']);
+    $this->assertNull($checks['webhooks']['#last_run'], 'A check without a stored result shows no line.');
+  }
+
+  /**
+   * Data provider for testOverviewLastRun().
+   *
+   * @return array<string, array{0: \Drupal\integration_report\Storage\StoredResult, 1: string, 2?: bool}>
+   *   The stored result, the expected line and whether the date formatter
+   *   returns an object.
+   */
+  public static function dataProviderOverviewLastRun(): array {
+    return [
+      'pass' => [new StoredResult(ResultStatus::Pass, 1000, 40), 'Last scheduled run: OK, 15 minutes ago.'],
+      'time as an object' => [new StoredResult(ResultStatus::Pass, 1000, 40), 'Last scheduled run: OK, 15 minutes ago.', TRUE],
+      'slow' => [new StoredResult(ResultStatus::Slow, 1000, 40), 'Last scheduled run: SLOW, 15 minutes ago.'],
+      'not run' => [new StoredResult(ResultStatus::Skipped, 1000), 'Last scheduled run: Not run, 15 minutes ago.'],
+      'fail with message' => [new StoredResult(ResultStatus::Fail, 1000, 40, 'Token <b>check</b>', 'Rejected & logged.'), 'Last scheduled run: FAIL, 15 minutes ago. Token &lt;b&gt;check&lt;/b&gt;: Rejected &amp; logged.'],
+      'fail without message' => [new StoredResult(ResultStatus::Fail, 1000, 40, 'Token check'), 'Last scheduled run: FAIL, 15 minutes ago. Token check failed.'],
+    ];
   }
 
   /**
@@ -390,7 +460,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
     $integration = $this->createIntegration('stripe', ['https' => $https, 'label' => 'A <b>name</b>', 'checks' => [new CheckDefinition('api', 'API <i>check</i>', '', [])]]);
 
     $build = $this->createController($this->createManager(['stripe' => $integration]))->overview();
-    $frame = $build['integrations']['stripe']['checks']['api'];
+    $frame = $build['integrations']['stripe']['#checks']['api']['#frame'];
 
     $this->assertSame('div', $frame['#tag']);
     $this->assertSame(['integration-report-debug-result'], $frame['#attributes']['class']);
@@ -417,7 +487,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
   }
 
   /**
-   * Test overview places each integration's build() output below the table.
+   * Test overview places each integration's build() output in its group.
    */
   public function testOverviewBuild(): void {
     $with_build = $this->createIntegration('with_build', ['build' => ['#markup' => '<p>Footer</p>']]);
@@ -425,8 +495,8 @@ class IntegrationReportControllerTest extends UnitTestCase {
 
     $build = $this->createController($this->createManager(['with_build' => $with_build, 'without_build' => $without_build]))->overview();
 
-    $this->assertSame(['#markup' => '<p>Footer</p>'], $build['integrations']['with_build']['content']);
-    $this->assertSame([], $build['integrations']['without_build']['content']);
+    $this->assertSame(['#markup' => '<p>Footer</p>'], $build['integrations']['with_build']['#content']);
+    $this->assertSame([], $build['integrations']['without_build']['#content']);
   }
 
   /**
@@ -439,12 +509,12 @@ class IntegrationReportControllerTest extends UnitTestCase {
 
     $build = $this->createController($this->createManager(['listed' => $listed, 'catch_all' => $catch_all, 'denied' => $denied]))->overview();
 
-    $frame = $build['integrations']['listed']['checks']['checkout']['iframe']['#attributes'];
+    $frame = $build['integrations']['listed']['#checks']['checkout']['#frame']['iframe']['#attributes'];
     $this->assertSame('http://example.com/admin/reports/integrations/listed/checkout/browser', $frame['src']);
     $this->assertSame('allow-scripts', $frame['sandbox']);
     $this->assertSame('listed/checkout', $frame['data-browser-check']);
 
-    $server_frame = $build['integrations']['listed']['checks']['api']['iframe']['#attributes'];
+    $server_frame = $build['integrations']['listed']['#checks']['api']['#frame']['iframe']['#attributes'];
     $this->assertSame(['src' => 'http://example.com/admin/reports/integrations/listed/api'], $server_frame, 'A server check frame is not sandboxed.');
 
     $this->assertSame([
@@ -464,7 +534,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
     $runner = $this->createMock(CheckRunnerInterface::class);
     $runner->expects($this->never())->method('run');
 
-    $controller = new IntegrationReportController($this->createManager(['stripe' => $integration]), $runner, $this->createMock(RendererInterface::class), $this->createCsrfToken());
+    $controller = new IntegrationReportController($this->createManager(['stripe' => $integration]), $runner, $this->createMock(RendererInterface::class), $this->createCsrfToken(), $this->createResultStore(), $this->createDateFormatter());
 
     $this->expectException(NotFoundHttpException::class);
     $controller->runCheck('stripe', 'checkout');
@@ -483,15 +553,16 @@ class IntegrationReportControllerTest extends UnitTestCase {
       ->with(LogLevel::ERROR, $this->anything(), $this->callback(static fn(array $context): bool => $context['@message'] === 'Check "api" has no steps.'));
 
     $build = $this->createController($this->createManager(['broken' => $broken, 'working' => $working]))->overview();
-    $rows = $build['table']['#rows'];
+    $broken_group = $build['integrations']['broken'];
 
-    $this->assertCount(4, $rows);
-    $this->assertSame('broken', $rows[0]['data-integration']);
-    $this->assertSame(['integration-report-message', 'error'], $rows[1]['class']);
-    $this->assertSame('The checks of this integration could not be loaded. The site log has the details.', (string) $rows[1]['data'][0]['data']);
-    $this->assertStringNotContainsString('no steps', (string) $rows[1]['data'][0]['data']);
-    $this->assertSame('working/api', $rows[3]['data-status-result']);
-    $this->assertArrayNotHasKey('broken', $build['integrations']);
+    $this->assertSame(['broken', 'working'], Element::children($build['integrations']));
+    $this->assertSame('fail', $broken_group['#status']);
+    $this->assertTrue($broken_group['#expanded']);
+    $this->assertSame('The checks of this integration could not be loaded. The site log has the details.', (string) $broken_group['#message']);
+    $this->assertSame([], $broken_group['#checks']);
+    $this->assertSame([], $broken_group['#content']);
+    $this->assertSame('pending', $build['integrations']['working']['#status']);
+    $this->assertSame(['api'], array_keys($build['integrations']['working']['#checks']));
   }
 
   /**
@@ -501,7 +572,33 @@ class IntegrationReportControllerTest extends UnitTestCase {
    *   The integration plugin manager.
    */
   protected function createController(IntegrationPluginManagerInterface $manager): IntegrationReportController {
-    return new IntegrationReportController($manager, $this->createMock(CheckRunnerInterface::class), $this->createMock(RendererInterface::class), $this->createCsrfToken());
+    return new IntegrationReportController($manager, $this->createMock(CheckRunnerInterface::class), $this->createMock(RendererInterface::class), $this->createCsrfToken(), $this->createResultStore(), $this->createDateFormatter());
+  }
+
+  /**
+   * Creates a result store with the given stored results.
+   *
+   * @param array<string, \Drupal\integration_report\Storage\StoredResult> $results
+   *   The results, keyed by 'integration/check'.
+   */
+  protected function createResultStore(array $results = []): ResultStoreInterface {
+    $store = $this->createMock(ResultStoreInterface::class);
+    $store->method('getAll')->willReturn($results);
+
+    return $store;
+  }
+
+  /**
+   * Creates a date formatter that formats every time as 15 minutes ago.
+   *
+   * @param bool $as_object
+   *   Whether formatTimeDiffSince() returns a FormattedDateDiff object.
+   */
+  protected function createDateFormatter(bool $as_object = FALSE): DateFormatterInterface {
+    $date_formatter = $this->createMock(DateFormatterInterface::class);
+    $date_formatter->method('formatTimeDiffSince')->willReturn($as_object ? new FormattedDateDiff('15 minutes', 900) : '15 minutes');
+
+    return $date_formatter;
   }
 
   /**

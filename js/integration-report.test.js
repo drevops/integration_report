@@ -150,83 +150,138 @@ describe('Drupal.IntegrationReport', function () {
     });
   });
 
-  describe('statusReceived()', function () {
-    function setupRow(reportId, withDebug) {
-      const debugMarkup = withDebug
-        ? `<div data-debug-result="${reportId}" class="open"></div>`
-        : '';
-      document.body.innerHTML = `
-        <div data-status-result="${reportId}" class="warning">
-          <div class="ajax-progress"><div class="throbber"></div></div>
-          <div class="status-report-message"></div>
-          <div class="status-report-response">Loading...</div>
+  // Builds a check as the integration-report-check template renders it.
+  function checkMarkup(key, frame = '<iframe src="/check"></iframe>') {
+    const id = `region-${key.replace(/\W/g, '-')}`;
+
+    return `
+      <div class="integration-report-check warning" data-status-result="${key}">
+        <div class="integration-report-check__header">
+          <h3><button type="button" class="integration-report-toggle" aria-expanded="false" aria-controls="${id}">
+            <span class="ajax-progress"></span>
+            <span class="integration-report-status status-report-response">Loading...</span>
+          </button></h3>
+          <button type="button" data-rerun-check="${key}" disabled>Run again</button>
         </div>
-        ${debugMarkup}
-      `;
-    }
+        <div id="${id}" class="integration-report-check__region" hidden>
+          <div class="integration-report-steps status-report-message"></div>
+          <div data-debug-result="${key}">${frame}</div>
+        </div>
+      </div>`;
+  }
 
-    test('marks row as ok when passed and time below threshold', function () {
-      setupRow('Test', true);
-      Drupal.IntegrationReport.statusReceived('pass', 'Test', '<p>ok</p>', 120);
+  // Builds an integration as the integration-report-integration template
+  // renders it.
+  function groupMarkup(integrationId, checks) {
+    return `
+      <section class="integration-report-integration" data-integration="${integrationId}">
+        <div class="integration-report-integration__header">
+          <h2><button type="button" class="integration-report-toggle" aria-expanded="false" aria-controls="group-${integrationId}">
+            <span class="integration-report-status">Loading...</span>
+          </button></h2>
+          <button type="button" data-rerun-integration="${integrationId}" disabled>Run again</button>
+        </div>
+        <div id="group-${integrationId}" class="integration-report-integration__region" hidden>
+          ${checks.join('')}
+        </div>
+      </section>`;
+  }
 
-      const row = document.querySelector('[data-status-result="Test"]');
-      expect(row.classList.contains('ok')).toBe(true);
-      expect(row.classList.contains('warning')).toBe(false);
-      expect(row.classList.contains('status-report-complete')).toBe(true);
-      expect(row.querySelector('.status-report-response').textContent).toBe(
-        'OK (120ms)',
-      );
-    });
+  function findCheck(key) {
+    return Array.from(document.querySelectorAll('[data-status-result]')).find(
+      (el) => el.dataset.statusResult === key,
+    );
+  }
 
-    test('closes the debug section on success', function () {
-      setupRow('Test', true);
-      Drupal.IntegrationReport.statusReceived('pass', 'Test', '', 50);
+  function findGroup(integrationId) {
+    return Array.from(document.querySelectorAll('[data-integration]')).find(
+      (el) => el.dataset.integration === integrationId,
+    );
+  }
 
-      const debug = document.querySelector('[data-debug-result="Test"]');
-      expect(debug.classList.contains('open')).toBe(false);
-    });
+  function groupStatus(integrationId) {
+    return findGroup(integrationId).querySelector(
+      '.integration-report-integration__header .integration-report-status',
+    ).textContent;
+  }
 
-    test('marks row as error and opens it on failure', function () {
-      setupRow('Test', true);
-      const debug = document.querySelector('[data-debug-result="Test"]');
-      debug.classList.remove('open');
+  function checkToggle(key) {
+    return findCheck(key).querySelector(
+      '.integration-report-check__header .integration-report-toggle',
+    );
+  }
 
-      Drupal.IntegrationReport.statusReceived('fail', 'Test', 'oops', 75);
+  function groupToggle(integrationId) {
+    return findGroup(integrationId).querySelector(
+      '.integration-report-integration__header .integration-report-toggle',
+    );
+  }
 
-      const row = document.querySelector('[data-status-result="Test"]');
-      expect(row.classList.contains('error')).toBe(true);
-      expect(row.classList.contains('open')).toBe(true);
-      expect(row.classList.contains('warning')).toBe(false);
-      expect(row.querySelector('.status-report-response').textContent).toBe(
-        'FAIL (75ms)',
-      );
-      expect(debug.classList.contains('open')).toBe(true);
-    });
+  describe('statusReceived()', function () {
+    const KEY = 'stripe/api';
 
-    test('keeps row in warning state for a slow check', function () {
-      setupRow('Test', false);
-      Drupal.IntegrationReport.statusReceived('slow', 'Test', '', 12000);
-
-      const row = document.querySelector('[data-status-result="Test"]');
-      expect(row.classList.contains('ok')).toBe(false);
-      expect(row.classList.contains('error')).toBe(false);
-      expect(row.classList.contains('warning')).toBe(true);
-      expect(row.classList.contains('status-report-complete')).toBe(true);
-      expect(row.querySelector('.status-report-response').textContent).toBe(
-        'SLOW (12000ms)',
-      );
+    beforeEach(function () {
+      document.body.innerHTML = groupMarkup('stripe', [checkMarkup(KEY)]);
     });
 
     test.each([
-      ['an unknown status', 'maybe'],
-      ['no status', undefined],
-    ])('treats %s as a failure', function (name, status) {
-      setupRow('Test', false);
-      Drupal.IntegrationReport.statusReceived(status, 'Test', '', 5);
+      ['pass', 'ok', 'OK (120ms)'],
+      ['slow', 'warning', 'SLOW (120ms)'],
+      ['fail', 'error', 'FAIL (120ms)'],
+      ['maybe', 'error', 'FAIL (120ms)'],
+      [undefined, 'error', 'FAIL (120ms)'],
+    ])('shows status %s as %s', function (status, className, text) {
+      Drupal.IntegrationReport.statusReceived(status, KEY, '', 120);
 
-      const row = document.querySelector('[data-status-result="Test"]');
-      expect(row.classList.contains('error')).toBe(true);
-      expect(row.classList.contains('ok')).toBe(false);
+      const row = findCheck(KEY);
+      expect(row.classList.contains('status-report-complete')).toBe(true);
+      expect(Array.from(row.classList)).toEqual(
+        expect.arrayContaining([className]),
+      );
+      ['ok', 'warning', 'error']
+        .filter((name) => name !== className)
+        .forEach((name) => expect(row.classList.contains(name)).toBe(false));
+      expect(row.querySelector('.status-report-response').textContent).toBe(
+        text,
+      );
+    });
+
+    test('expands the check and its integration on failure', function () {
+      Drupal.IntegrationReport.statusReceived('fail', KEY, 'oops', 75);
+
+      expect(checkToggle(KEY).getAttribute('aria-expanded')).toBe('true');
+      expect(findCheck(KEY).querySelector('[id^="region-"]').hidden).toBe(
+        false,
+      );
+      expect(groupToggle('stripe').getAttribute('aria-expanded')).toBe('true');
+      expect(document.getElementById('group-stripe').hidden).toBe(false);
+      expect(
+        document
+          .querySelector('[data-debug-result]')
+          .classList.contains('open'),
+      ).toBe(true);
+    });
+
+    test('keeps a passing check collapsed and its frame closed', function () {
+      document.querySelector('[data-debug-result]').classList.add('open');
+
+      Drupal.IntegrationReport.statusReceived('pass', KEY, '', 50);
+
+      expect(checkToggle(KEY).getAttribute('aria-expanded')).toBe('false');
+      expect(groupToggle('stripe').getAttribute('aria-expanded')).toBe('false');
+      expect(
+        document
+          .querySelector('[data-debug-result]')
+          .classList.contains('open'),
+      ).toBe(false);
+    });
+
+    test('enables the run button of the check', function () {
+      Drupal.IntegrationReport.statusReceived('pass', KEY, '', 50);
+
+      expect(findCheck(KEY).querySelector('[data-rerun-check]').disabled).toBe(
+        false,
+      );
     });
 
     test('returns silently when target row is missing', function () {
@@ -235,21 +290,11 @@ describe('Drupal.IntegrationReport', function () {
       }).not.toThrow();
     });
 
-    test('removes the throbber after completion', function () {
-      setupRow('Test', false);
-      expect(document.querySelector('.ajax-progress')).not.toBeNull();
-
-      Drupal.IntegrationReport.statusReceived('pass', 'Test', '', 100);
-
-      expect(document.querySelector('.ajax-progress')).toBeNull();
-    });
-
-    test('inserts a sanitized message into the message element', function () {
-      setupRow('Test', false);
-
+    test('replaces the steps with the sanitized message', function () {
+      Drupal.IntegrationReport.statusReceived('pass', KEY, '<p>first</p>', 1);
       Drupal.IntegrationReport.statusReceived(
         'pass',
-        'Test',
+        KEY,
         '<ul><li>safe</li></ul><script>window.xss=true</script>',
         100,
       );
@@ -259,8 +304,237 @@ describe('Drupal.IntegrationReport', function () {
       ).innerHTML;
       expect(messageHtml).toContain('<ul>');
       expect(messageHtml).toContain('safe');
+      expect(messageHtml).not.toContain('first');
       expect(messageHtml).not.toContain('<script');
       expect(messageHtml).not.toContain('window.xss=true');
+    });
+
+    test('works for a check outside an integration', function () {
+      document.body.innerHTML = checkMarkup(KEY);
+
+      Drupal.IntegrationReport.statusReceived('fail', KEY, '', 1);
+
+      expect(findCheck(KEY).classList.contains('error')).toBe(true);
+    });
+  });
+
+  describe('updateIntegration()', function () {
+    beforeEach(function () {
+      document.body.innerHTML = groupMarkup('stripe', [
+        checkMarkup('stripe/a'),
+        checkMarkup('stripe/b'),
+      ]);
+    });
+
+    test.each([
+      ['no result yet', [], 'Loading...', null, true],
+      ['1 pass of 2', ['pass'], 'Loading...', null, true],
+      ['1 slow of 2', ['slow'], 'Loading...', null, true],
+      ['1 fail of 2', ['fail'], 'FAIL', 'error', true],
+      ['2 passes', ['pass', 'pass'], 'OK', 'ok', false],
+      ['a pass and a slow', ['pass', 'slow'], 'SLOW', 'warning', false],
+      ['a slow and a fail', ['slow', 'fail'], 'FAIL', 'error', false],
+    ])(
+      'shows %s as the worst status',
+      function (name, statuses, text, className, disabled) {
+        statuses.forEach((status, i) => {
+          Drupal.IntegrationReport.statusReceived(
+            status,
+            ['stripe/a', 'stripe/b'][i],
+            '',
+            1,
+          );
+        });
+
+        const group = findGroup('stripe');
+        expect(groupStatus('stripe')).toBe(text);
+        ['ok', 'warning', 'error'].forEach((name) =>
+          expect(group.classList.contains(name)).toBe(name === className),
+        );
+        expect(group.querySelector('[data-rerun-integration]').disabled).toBe(
+          disabled,
+        );
+      },
+    );
+
+    test('leaves an integration without checks alone', function () {
+      document.body.innerHTML = groupMarkup('empty', []);
+      const group = findGroup('empty');
+
+      Drupal.IntegrationReport.updateIntegration(group);
+      Drupal.IntegrationReport.updateIntegration(null);
+
+      expect(groupStatus('empty')).toBe('Loading...');
+      expect(group.dataset.status).toBeUndefined();
+    });
+  });
+
+  describe('toggle()', function () {
+    test('flips the region and its aria-expanded state', function () {
+      document.body.innerHTML = groupMarkup('stripe', [
+        checkMarkup('stripe/a'),
+      ]);
+      const button = groupToggle('stripe');
+
+      Drupal.IntegrationReport.toggle(button);
+      expect(button.getAttribute('aria-expanded')).toBe('true');
+      expect(document.getElementById('group-stripe').hidden).toBe(false);
+
+      Drupal.IntegrationReport.toggle(button);
+      expect(button.getAttribute('aria-expanded')).toBe('false');
+      expect(document.getElementById('group-stripe').hidden).toBe(true);
+    });
+
+    test('ignores a missing button and a missing region', function () {
+      document.body.innerHTML =
+        '<button aria-expanded="false" aria-controls="missing"></button>';
+      const button = document.querySelector('button');
+
+      expect(() =>
+        Drupal.IntegrationReport.setExpanded(null, true),
+      ).not.toThrow();
+      Drupal.IntegrationReport.toggle(button);
+
+      expect(button.getAttribute('aria-expanded')).toBe('true');
+    });
+  });
+
+  describe('rerun', function () {
+    beforeEach(function () {
+      Drupal.IntegrationReport.browserStates = new Map();
+      window.drupalSettings = {
+        integrationReport: {
+          browserChecks: { 'stripe/browser': { slowAfter: 1000 } },
+        },
+      };
+      document.body.innerHTML = groupMarkup('stripe', [
+        checkMarkup('stripe/api', '<iframe src="/check/api"></iframe>'),
+        checkMarkup(
+          'stripe/browser',
+          '<iframe src="/check/browser" data-browser-check="stripe/browser"></iframe>',
+        ),
+      ]);
+    });
+
+    function frameOf(key) {
+      return findCheck(key).querySelector('iframe');
+    }
+
+    test('resets a finished check and loads its frame again', function () {
+      Drupal.IntegrationReport.statusReceived('fail', 'stripe/api', 'Bad', 9);
+      const frame = frameOf('stripe/api');
+      const setAttribute = jest.spyOn(frame, 'setAttribute');
+
+      Drupal.IntegrationReport.rerunCheck('stripe/api');
+
+      const row = findCheck('stripe/api');
+      expect(setAttribute).toHaveBeenCalledWith('src', '/check/api');
+      expect(row.classList.contains('status-report-complete')).toBe(false);
+      expect(row.classList.contains('warning')).toBe(true);
+      expect(row.classList.contains('error')).toBe(false);
+      expect(row.dataset.status).toBeUndefined();
+      expect(row.querySelector('.status-report-response').textContent).toBe(
+        'Loading...',
+      );
+      expect(row.querySelector('.status-report-message').innerHTML).toBe('');
+      expect(row.querySelector('[data-rerun-check]').disabled).toBe(true);
+      expect(
+        row.querySelector('[data-debug-result]').classList.contains('open'),
+      ).toBe(false);
+      expect(groupStatus('stripe')).toBe('Loading...');
+    });
+
+    test('leaves a check that is still running alone', function () {
+      const setAttribute = jest.spyOn(frameOf('stripe/api'), 'setAttribute');
+
+      Drupal.IntegrationReport.rerunCheck('stripe/api');
+      Drupal.IntegrationReport.rerunCheck('missing/check');
+
+      expect(setAttribute).not.toHaveBeenCalled();
+    });
+
+    test('restarts the state and the timer of a browser check', function () {
+      jest.useFakeTimers();
+      Drupal.IntegrationReport.startBrowserTimer('stripe/browser');
+      Drupal.IntegrationReport.browserDone('stripe/browser', {
+        slowAfter: 1000,
+      });
+      const old = Drupal.IntegrationReport.browserStates.get('stripe/browser');
+      expect(old.finished).toBe(true);
+
+      Drupal.IntegrationReport.rerunCheck('stripe/browser');
+
+      const state =
+        Drupal.IntegrationReport.browserStates.get('stripe/browser');
+      expect(state).not.toBe(old);
+      expect(state.finished).toBe(false);
+      expect(state.steps).toEqual([]);
+
+      jest.advanceTimersByTime(Drupal.IntegrationReport.BROWSER_TIMEOUT);
+      expect(findCheck('stripe/browser').classList.contains('error')).toBe(
+        true,
+      );
+      expect(findCheck('stripe/browser').textContent).toContain(
+        'The check did not finish within 30 seconds.',
+      );
+      jest.useRealTimers();
+    });
+
+    test('runs every finished check of an integration again', function () {
+      Drupal.IntegrationReport.statusReceived('pass', 'stripe/api', '', 1);
+      Drupal.IntegrationReport.statusReceived('pass', 'stripe/browser', '', 1);
+      const spy = jest.spyOn(Drupal.IntegrationReport, 'rerunCheck');
+
+      Drupal.IntegrationReport.rerunIntegration('stripe');
+      Drupal.IntegrationReport.rerunIntegration('missing');
+
+      expect(spy).toHaveBeenCalledTimes(2);
+      expect(spy).toHaveBeenCalledWith('stripe/api');
+      expect(spy).toHaveBeenCalledWith('stripe/browser');
+      expect(groupStatus('stripe')).toBe('Loading...');
+      expect(
+        findGroup('stripe').querySelector('[data-rerun-integration]').disabled,
+      ).toBe(true);
+      spy.mockRestore();
+    });
+  });
+
+  describe('behaviors', function () {
+    afterEach(function () {
+      global.once.mockImplementation(() => []);
+    });
+
+    test('wires the toggles and the run buttons', function () {
+      document.body.innerHTML = groupMarkup('stripe', [
+        checkMarkup('stripe/a'),
+      ]);
+      global.once.mockImplementation(function (id, selector) {
+        return Array.from(document.querySelectorAll(selector));
+      });
+      const rerunCheck = jest
+        .spyOn(Drupal.IntegrationReport, 'rerunCheck')
+        .mockImplementation(() => {});
+      const rerunIntegration = jest
+        .spyOn(Drupal.IntegrationReport, 'rerunIntegration')
+        .mockImplementation(() => {});
+
+      Drupal.behaviors.integrationReport.attach(document);
+
+      checkToggle('stripe/a').click();
+      expect(checkToggle('stripe/a').getAttribute('aria-expanded')).toBe(
+        'true',
+      );
+
+      document.querySelector('[data-rerun-check]').disabled = false;
+      document.querySelector('[data-rerun-check]').click();
+      expect(rerunCheck).toHaveBeenCalledWith('stripe/a');
+
+      document.querySelector('[data-rerun-integration]').disabled = false;
+      document.querySelector('[data-rerun-integration]').click();
+      expect(rerunIntegration).toHaveBeenCalledWith('stripe');
+
+      rerunCheck.mockRestore();
+      rerunIntegration.mockRestore();
     });
   });
 
@@ -412,7 +686,7 @@ describe('Drupal.IntegrationReport', function () {
       const items = row().querySelectorAll('li.integration-report-step-pass');
       expect(items).toHaveLength(2);
       expect(items[1].textContent).toBe(
-        'Passed Step token (10 ms): Created <b>tok</b>',
+        'Passed Step token (10 ms)Created <b>tok</b>',
       );
       expect(row().querySelector('b')).toBeNull();
     });

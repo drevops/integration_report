@@ -26,8 +26,8 @@ class IntegrationReportUsageJsTest extends IntegrationReportPayloadJsTestBase {
     $row = $this->getSession()->getPage()->find('css', static::PAYLOAD_ROW);
     $this->assertNotNull($row);
     $this->assertTrue($row->hasClass('ok'));
-    $this->assertFalse($row->hasClass('open'));
-    $this->assertStringStartsWith('OK (', $row->find('css', '.status-report-response')->getText());
+    $this->assertSame('false', $this->toggleState(static::PAYLOAD_ROW));
+    $this->assertStringStartsWith('OK (', $this->elementText(static::PAYLOAD_ROW . ' .status-report-response'));
     $this->assertStringContainsString('Endpoint answered.', $this->messageText());
     $this->assertSame(2, $this->countElements(static::PAYLOAD_ROW . ' li.integration-report-step-pass'));
   }
@@ -42,8 +42,8 @@ class IntegrationReportUsageJsTest extends IntegrationReportPayloadJsTestBase {
     $row = $this->getSession()->getPage()->find('css', static::PAYLOAD_ROW);
     $this->assertNotNull($row);
     $this->assertTrue($row->hasClass('error'));
-    $this->assertTrue($row->hasClass('open'));
-    $this->assertStringStartsWith('FAIL (', $row->find('css', '.status-report-response')->getText());
+    $this->assertSame('true', $this->toggleState(static::PAYLOAD_ROW));
+    $this->assertStringStartsWith('FAIL (', $this->elementText(static::PAYLOAD_ROW . ' .status-report-response'));
 
     $message = $this->messageText();
     $this->assertStringContainsString('Endpoint refused.', $message);
@@ -67,7 +67,7 @@ class IntegrationReportUsageJsTest extends IntegrationReportPayloadJsTestBase {
     $row = $this->getSession()->getPage()->find('css', static::PAYLOAD_ROW);
     $this->assertNotNull($row);
     $this->assertTrue($row->hasClass('error'));
-    $this->assertStringStartsWith('FAIL (', $row->find('css', '.status-report-response')->getText());
+    $this->assertStringStartsWith('FAIL (', $this->elementText(static::PAYLOAD_ROW . ' .status-report-response'));
 
     $message = $this->messageText();
     $this->assertStringContainsString('The step threw an exception.', $message);

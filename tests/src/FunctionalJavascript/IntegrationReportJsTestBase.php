@@ -87,6 +87,18 @@ abstract class IntegrationReportJsTestBase extends WebDriverTestBase {
   }
 
   /**
+   * Returns the text of the first element that matches a selector.
+   *
+   * Reads 'textContent', so the text of a collapsed region counts too.
+   *
+   * @param string $selector
+   *   The selector.
+   */
+  protected function elementText(string $selector): string {
+    return (string) $this->getSession()->evaluateScript('document.querySelector(' . json_encode($selector) . ').textContent');
+  }
+
+  /**
    * Create a screenshot with an auto-generated filename.
    *
    * Filename format: {ms_timestamp}-{Class}-{method}-L{line}.png.

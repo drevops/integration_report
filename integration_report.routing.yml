@@ -6,6 +6,14 @@ integration_report.overview:
   requirements:
     _permission: 'access integration report'
 
+integration_report.settings:
+  path: '/admin/config/system/integration-report'
+  defaults:
+    _form: '\Drupal\integration_report\Form\SettingsForm'
+    _title: 'Integration report'
+  requirements:
+    _permission: 'administer integration report'
+
 integration_report.check:
   path: '/admin/reports/integrations/{integration}/{check}'
   defaults:

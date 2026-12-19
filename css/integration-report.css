@@ -2,82 +2,172 @@
  * @file
  * Integration Report styles.
  */
-.integration-report-table tr td {
-  background: none;
-  min-width: 25px;
+.integration-report-integration {
+  border: 1px solid #d3d4d9;
+  border-radius: 4px;
+  margin-bottom: 1rem;
 }
 
-.integration-report-table tr.ok {
+.integration-report-integration__header,
+.integration-report-check__header {
+  align-items: center;
+  display: flex;
+  gap: 0.5rem;
+  padding-inline-end: 1rem;
+}
+
+.integration-report-integration__heading,
+.integration-report-check__heading {
+  flex: 1;
+  font-size: inherit;
+  font-weight: inherit;
+  margin: 0;
+}
+
+.integration-report-toggle {
+  align-items: baseline;
+  background: none;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  display: flex;
+  font: inherit;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  text-align: start;
+  width: 100%;
+}
+
+.integration-report-toggle::before {
+  content: "▸" / "";
+  flex: none;
+  width: 1em;
+}
+
+.integration-report-toggle[aria-expanded="true"]::before {
+  content: "▾" / "";
+}
+
+.integration-report-toggle:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: -2px;
+}
+
+.integration-report-integration__label {
+  font-size: 1.1em;
+  font-weight: bold;
+}
+
+.integration-report-check__label {
+  font-weight: bold;
+}
+
+.integration-report-integration__description,
+.integration-report-check__description {
+  flex: 1;
+}
+
+.integration-report-check__result,
+.integration-report-integration .integration-report-status {
+  font-weight: bold;
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+
+.integration-report-integration__region {
+  padding-bottom: 0.5rem;
+}
+
+.integration-report-integration.ok > .integration-report-integration__header .integration-report-status,
+.integration-report-check.ok > .integration-report-check__header .integration-report-status {
   background-color: #f3faef;
   color: #325e1c;
 }
 
-.integration-report-table tr.warning {
+.integration-report-integration.warning > .integration-report-integration__header .integration-report-status,
+.integration-report-check.warning.status-report-complete > .integration-report-check__header .integration-report-status {
   background-color: #fdf8ed;
   color: #734c00;
 }
 
-.integration-report-table tr.error {
+.integration-report-integration.error > .integration-report-integration__header .integration-report-status,
+.integration-report-check.error > .integration-report-check__header .integration-report-status,
+.integration-report-message {
   background-color: #fcf4f2;
   color: #a51b00;
 }
 
-.integration-report-table tr td.status-report-icon {
-  width: 20px;
+.integration-report-status,
+.integration-report-message {
+  border-radius: 4px;
+  padding: 0.125rem 0.5rem;
 }
 
-.integration-report-table tr td.status-report-response {
-  font-weight: bold;
-  line-height: 35px;
+.integration-report-integration__content {
+  margin: 0.5rem 1rem 0 2.5rem;
 }
 
-.integration-report-table tr.status-report-complete {
-  cursor: pointer;
+.integration-report-check {
+  border-top: 1px solid #e6e7eb;
+  margin-inline-start: 1.5rem;
 }
 
-.integration-report-table tr.status-report-complete.open {
-  background-position: 20px 20px;
-  background-repeat: no-repeat;
+.integration-report-check__region {
+  padding: 0 1rem 0.75rem 2.5rem;
 }
 
-.integration-report-table tr.status-report-complete.open ul {
-  display: block;
+.integration-report-message,
+.integration-report-last-run {
+  margin: 0.5rem 1rem 0.5rem 2.5rem;
 }
 
-.integration-report-table tr.status-report-complete.open td.status-report-icon {
-  background-image: url('../../../../core/misc/menu-expanded.png');
+.integration-report-check__region .integration-report-last-run {
+  margin-inline-start: 0;
 }
 
-.integration-report-table tr.status-report-complete td.status-report-icon {
-  background: url('../../../../core/misc/menu-collapsed.png') no-repeat 20px 20px;
+.integration-report-steps ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
 }
 
-.integration-report-table tr.status-report-complete ul {
-  display: none;
-  list-style-type: square;
-  padding-left: 15px;
+.integration-report-steps li.integration-report-step {
+  list-style: none;
+  margin: 0.25rem 0;
+  padding: 0;
 }
 
-.integration-report-table tr.status-report-complete ul li {
-  border: none;
-  display: list-item;
-  list-style-type: square;
-  padding-left: 5px;
-}
-
-.integration-report-table tr.status-report-complete:hover td {
-  background-color: rgb(255 255 255 / 40%);
-}
-
-.integration-report-table .ajax-progress {
+.integration-report-step::before {
+  content: "✓" / "";
   display: inline-block;
+  width: 1.25em;
 }
 
-.integration-report-table .ajax-progress-throbber {
-  background: transparent url('../../../../core/misc/throbber-active.gif') no-repeat 0 -18px;
-  display: block;
+.integration-report-step-fail::before {
+  content: "✗" / "";
+}
+
+.integration-report-step-skipped::before {
+  content: "-" / "";
+}
+
+.integration-report-step-message {
+  margin-inline-start: 1.25em;
+}
+
+.integration-report-check .ajax-progress {
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.integration-report-check.status-report-complete .ajax-progress {
+  display: none;
+}
+
+.integration-report-check .ajax-progress-throbber {
+  background: transparent url("../../../../core/misc/throbber-active.gif") no-repeat 0 -18px;
   height: 15px;
-  margin: 10px 0 10px 10px;
+  margin-inline-end: 0.25rem;
   width: 15px;
 }
 
