@@ -21,6 +21,8 @@
 ![Drupal 11](https://img.shields.io/badge/Drupal-11-006AA9.svg)
 ![Drupal 12](https://img.shields.io/badge/Drupal-12-004B7A.svg)
 
+[Features](#features) · [Installation](#installation) · [Post-installation](#post-installation) · [Add a report](#add-a-report) · [Report settings](#report-settings) · [Report results](#report-results) · [Community documentation](#community-documentation) · [Contributing](#contributing) · [Security](#security)
+
 </div>
 
 ---
@@ -57,6 +59,9 @@ Integration Report has no settings page. A report is a class that extends `Integ
 To add a report that checks an API endpoint from your module `my_module`:
 
 1. Create `src/MyApiReport.php` in `my_module` with the following content:
+
+   <details>
+   <summary>Show <code>src/MyApiReport.php</code></summary>
 
    ```php
    <?php
@@ -112,6 +117,8 @@ To add a report that checks an API endpoint from your module `my_module`:
    }
    ```
 
+   </details>
+
    Replace `https://api.example.com/health` with the URL of your endpoint. `info()` sets the report's settings, and `callback()` runs the check. Catch the exceptions your check can throw: an exception in `callback()` leaves the row on **Loading...**.
 
 2. Register the class in `my_module.services.yml`. Pass the 2 services that `IntegrationReportBase` requires and the HTTP client, and tag the service with `integration_report`:
@@ -139,7 +146,10 @@ To add a report that checks an API endpoint from your module `my_module`:
 
 ### Report settings
 
-The array that `info()` returns takes the following keys:
+The array that `info()` returns takes 6 keys:
+
+<details>
+<summary>Show the keys of the <code>info()</code> array</summary>
 
 | Key | Default | Description |
 |---|---|---|
@@ -149,6 +159,8 @@ The array that `info()` returns takes the following keys:
 | `use_callback` | `TRUE` | If `TRUE`, the row gets an `<iframe>` whose URL runs `callback()`. If `FALSE`, the callback URL returns 404 and the row keeps showing **Loading...**. |
 | `secure_callback` | `NULL` | If `TRUE`, the `<iframe>` URL uses HTTPS. If `FALSE`, it uses HTTP. If `NULL`, it uses the protocol of the report page. |
 | `access` | `TRUE` | If `FALSE`, the page leaves the report out and the callback URL returns 403. |
+
+</details>
 
 ### Report results
 
@@ -195,12 +207,22 @@ Every page of the module requires the **Access integration report** permission. 
 
 A report's messages can hold text from the service it checks, such as an error from an API response. The page treats each part of a report's output as follows:
 
+<details>
+<summary>Show the 4 parts of a report's output and how the page treats each</summary>
+
 - **Messages from `callback()`**: the callback page renders them as an item list, which escapes plain strings. The report page accepts the result only from its own origin. Before it inserts the messages, it keeps only list, text and link tags. On those tags, it keeps only the `href`, `title` and `class` attributes. It drops `script`, `style`, `iframe`, `object`, `embed` and form elements with their content, and removes links with a `data:`, `javascript:` or `vbscript:` URL.
 - **Report name and response time**: inserted as plain text.
 - **Markup from `statusPage()`**: filtered with `Xss::filterAdmin()`, which removes `script`, `style` and `iframe` elements, `on*` and `style` attributes and `javascript:` URLs. The filter keeps tags such as `img` and `a`, so escape text from the service you check with `Html::escape()` before you add it. To load a script for the report, use the `js` setting.
 - **Script from the `js` setting**: runs on the page as it is. [Scripts from the `js` setting](#scripts-from-the-js-setting) covers what the script can do.
 
+</details>
+
 ### Scripts from the `js` setting
+
+Point `js` at a file in your own codebase, or at a 3rd-party script that your site already loads for logged-in administrators.
+
+<details>
+<summary>Show what a <code>js</code> script can do on the report page</summary>
 
 The browser runs the `js` script on the report page with the session of the person viewing the report. That person holds the restricted **Access integration report** permission and is usually an administrator. The script can't read the session cookie, because Drupal marks it `HttpOnly`. It can still send requests as that person, such as submitting an administrator form or reading an administrator page.
 
@@ -211,7 +233,7 @@ Every page of your site shares 1 origin and 1 session. A script on the report pa
 - Your site loads the script only on the report page.
 - Your site keeps the script away from administrators, for example on administration routes or for administrator roles.
 
-Point `js` at a file in your own codebase, or at a 3rd-party script that your site already loads for logged-in administrators.
+</details>
 
 Report a vulnerability privately, as [SECURITY.md](SECURITY.md) describes.
 
