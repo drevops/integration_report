@@ -89,7 +89,7 @@ class StreamCertificateReader implements CertificateReaderInterface {
       ],
     ]);
 
-    $stream = @stream_socket_client(sprintf('ssl://%s:%d', $host, $port), $error_code, $error_message, $this->timeout, STREAM_CLIENT_CONNECT, $context);
+    $stream = @stream_socket_client($this->address($host, $port), $error_code, $error_message, $this->timeout, STREAM_CLIENT_CONNECT, $context);
 
     if ($stream === FALSE) {
       return NULL;
@@ -101,6 +101,23 @@ class StreamCertificateReader implements CertificateReaderInterface {
     $certificate = $params['options']['ssl']['peer_certificate'] ?? NULL;
 
     return $certificate instanceof \OpenSSLCertificate ? $certificate : NULL;
+  }
+
+  /**
+   * Returns the socket address of a host and port.
+   *
+   * @param string $host
+   *   The host name, IPv4 address or IPv6 address.
+   * @param int $port
+   *   The port.
+   *
+   * @return string
+   *   The address, with an IPv6 address in brackets.
+   */
+  protected function address(string $host, int $port): string {
+    $is_ipv6 = filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== FALSE;
+
+    return sprintf($is_ipv6 ? 'ssl://[%s]:%d' : 'ssl://%s:%d', $host, $port);
   }
 
 }
