@@ -87,10 +87,10 @@ The report page is built from 3 levels:
 
 A check runs in 1 or both of 2 ways:
 
-- **Live checks** run each time someone opens or reloads the report page, so the page shows the current state of each service. Browser checks run only live, because they need a browser.
-- **Scheduled checks** run on cron at the interval you set. The site stores each last result and emails you when a check starts failing or recovers, so you hear about an outage without opening the page.
+- **Live checks** run each time someone opens or reloads the report page, so the page shows the current state of each service. A browser check runs only live, because it needs a browser. Scheduled runs list it as **Not run**.
+- **Scheduled checks** run on cron at the interval you set. The site stores each last result and emails the recipients you set when a check starts failing or recovers, so you hear about an outage without opening the page.
 
-Every check runs both ways by default. Scheduled runs stay off until you set an interval, as [Scheduled runs and notifications](#scheduled-runs-and-notifications) describes. To run a check that's slow, uses API quota or is rate-limited on the schedule only, call `runOn()`, as [Choose when a check runs](#choose-when-a-check-runs) describes. `runOn()` also makes a check live only.
+By default, every check runs live. It also runs on the schedule after you set an interval, as [Scheduled runs and notifications](#scheduled-runs-and-notifications) describes. To run a check 1 way only, call `runOn()`, as [Choose when a check runs](#choose-when-a-check-runs) describes. `RunOn::Schedule` suits a check that's slow, uses API quota or is rate-limited. `RunOn::Page` makes a check live-only.
 
 ### Add an integration
 
@@ -237,7 +237,7 @@ An integration plugin autowires its constructor, so it can take a reader service
 The `#[Integration]` attribute takes 6 properties:
 
 <details>
-<summary>Show each property, its default and what it does</summary>
+<summary>Show the attribute's properties, such as <code>id</code>, <code>weight</code> and <code>https</code></summary>
 
 | Property | Default | Description |
 |---|---|---|
@@ -331,7 +331,7 @@ The script reports its steps through the `IntegrationReport` object:
 `IntegrationReport` has 4 members:
 
 <details>
-<summary>Show <code>data</code>, <code>step()</code>, <code>serverCall()</code> and <code>done()</code></summary>
+<summary>Show what <code>data</code>, <code>step()</code>, <code>serverCall()</code> and <code>done()</code> do</summary>
 
 | Member | Description |
 |---|---|
@@ -465,7 +465,7 @@ drush ir:run --format=json
 To see which checks the schedule runs and how they went, open the **Scheduled runs** tab of the report page at `/admin/reports/integrations/scheduled-runs`. The tab needs the **Access integration report** permission, as the report page does.
 
 <details>
-<summary>Show the tab, its columns and the services behind it</summary>
+<summary>Show each check's last scheduled result, whether the schedule runs it, and the services behind the tab</summary>
 
 ![The Scheduled runs tab with 1 failing and 1 passing check, and a browser check that the schedule doesn't run](.github/assets/screenshot-scheduled-runs.png)
 
