@@ -37,7 +37,7 @@
 - **Ready-made steps** - Shipped step classes check an HTTP status or the text of a response, and a custom step is 1 PHP method.
 - **Isolated checks** - Each check runs in its own `<iframe>`, which suits checks that redirect, such as single sign-on (SSO).
 - **Browser checks** - A browser check runs a script in a sandboxed `<iframe>`, such as a vendor's JavaScript. The script can ask the site to run named server calls.
-- **Scheduled runs and alerts** - Cron runs the server steps of your checks and emails you when a check starts failing or recovers. A settings form sets the schedule and the recipients.
+- **Scheduled runs and alerts** - Cron runs the server steps of your checks and emails you when a check starts failing or recovers. A settings form sets the schedule and the recipients, and a **Scheduled runs** tab lists what the schedule runs with each last result.
 - **Per-environment checks** - An integration or a single check can stay off the page, such as in production.
 - **Alter hook** - Another module can hide or reorder integrations with `hook_integration_report_info_alter()`.
 
@@ -406,7 +406,24 @@ The `integration-report:run` command, with the alias `ir:run`, runs the checks o
 drush ir:run --format=json
 ```
 
-To read the last result of a check in your own code, call `get('my_module_api', 'health')` on the `Drupal\integration_report\Storage\ResultStoreInterface` service. `getAll()` returns the last result of every check.
+#### See what the schedule runs
+
+To see which checks the schedule runs and how they went, open the **Scheduled runs** tab of the report page at `/admin/reports/integrations/scheduled-runs`. The tab needs the **Access integration report** permission, as the report page does.
+
+![The Scheduled runs tab with 1 failing and 1 passing check, and a browser check that the schedule doesn't run](.github/assets/screenshot-scheduled-runs.png)
+
+The summary at the top lists the interval, the time of the last run and when the next run is due. The last run includes runs that `integration-report:run` starts. Cron starts the next run on its first run after that time. While a run holds the lock, the summary says that a run is in progress.
+
+The table has a row for each check that you can see on the report page. A row shows the check's last scheduled result, the time of that result and the message of the step that failed. Each check keeps only its last result, so the tab shows no history. The **Scheduled** column says whether scheduled runs run the check:
+
+| Scheduled | When |
+|---|---|
+| **Yes** | Scheduled runs run the server steps of the check. |
+| **No, runs only on the report page** | The check is [page-only](#choose-when-a-check-runs). The row hides a result from before the check became page-only. |
+| **No, not selected in the settings** | The `include` setting leaves the check out. The row keeps the result from when the check was included. |
+| **No, a browser check needs a browser** | The check is a browser check. |
+
+To read the last result of a check in your own code, call `get('my_module_api', 'health')` on the `Drupal\integration_report\Storage\ResultStoreInterface` service. `getAll()` returns the last result of every check. The `Drupal\integration_report\Schedule\ScheduledRunnerInterface` service returns the data of the tab. `getInterval()`, `getLastRun()`, `getNextRun()` and `isRunning()` describe the schedule. `getCheckSchedule()` returns whether scheduled runs run a check, as a `CheckSchedule` case.
 
 To send notifications to another channel, such as a chat service, implement `NotifierInterface` and tag the service `integration_report.notifier`. [integration_report.api.php](integration_report.api.php) has an example.
 
