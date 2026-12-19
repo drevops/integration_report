@@ -2,3 +2,7 @@ access integration report:
   title: 'Access integration report'
   description: 'Access integration report page'
   restrict access: TRUE
+administer integration report:
+  title: 'Administer integration report'
+  description: 'Change the scheduled run settings and the notification recipients'
+  restrict access: TRUE

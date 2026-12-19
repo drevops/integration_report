@@ -3,3 +3,4 @@ description: Report on availability status of 3rd-party endpoints.
 type: module
 package: Other
 core_version_requirement: ^11.5 || ^12
+configure: integration_report.settings
