@@ -19,6 +19,7 @@ use Drupal\integration_report\Browser\BrowserPage;
 use Drupal\integration_report\Controller\IntegrationReportController;
 use Drupal\integration_report\Definition\BrowserDefinition;
 use Drupal\integration_report\Definition\CheckDefinition;
+use Drupal\integration_report\Definition\RunOn;
 use Drupal\integration_report\IntegrationInterface;
 use Drupal\integration_report\IntegrationPluginManagerInterface;
 use Drupal\integration_report\Result\CheckResult;
@@ -453,6 +454,59 @@ class IntegrationReportControllerTest extends UnitTestCase {
   }
 
   /**
+   * Test the row and the frame of a check in each run-on mode.
+   *
+   * @param \Drupal\integration_report\Definition\RunOn $run_on
+   *   When the check runs.
+   * @param \Drupal\integration_report\Storage\StoredResult|null $result
+   *   The stored result of the check, or NULL for none.
+   * @param string $status
+   *   The expected starting status of the row.
+   * @param string $status_text
+   *   The expected text of the starting status.
+   * @param string $src
+   *   The expected frame attribute that holds the check URL.
+   * @param bool $last_run
+   *   Whether the row shows the last scheduled run.
+   */
+  #[DataProvider('dataProviderOverviewRunOn')]
+  public function testOverviewRunOn(RunOn $run_on, ?StoredResult $result, string $status, string $status_text, string $src, bool $last_run): void {
+    $integration = $this->createIntegration('stripe', ['checks' => [$this->createCheck('api', TRUE, $run_on)]]);
+    $results = $result instanceof StoredResult ? ['stripe/api' => $result] : [];
+    $controller = new IntegrationReportController($this->createManager(['stripe' => $integration]), $this->createMock(CheckRunnerInterface::class), $this->createMock(RendererInterface::class), $this->createCsrfToken(), $this->createResultStore($results), $this->createDateFormatter());
+
+    $check = $controller->overview()['integrations']['stripe']['#checks']['api'];
+
+    $this->assertSame($status, $check['#status']);
+    $this->assertSame($status_text, (string) $check['#status_text']);
+    $this->assertSame($last_run, $check['#last_run'] !== NULL);
+
+    $attributes = $check['#frame']['iframe']['#attributes'];
+    $this->assertSame('http://example.com/admin/reports/integrations/stripe/api', $attributes[$src]);
+    $this->assertArrayNotHasKey($src === 'src' ? 'data-src' : 'src', $attributes);
+  }
+
+  /**
+   * Data provider for testOverviewRunOn().
+   *
+   * @return array<string, array{\Drupal\integration_report\Definition\RunOn, \Drupal\integration_report\Storage\StoredResult|null, string, string, string, bool}>
+   *   The setting, the stored result, the expected status and its text, the
+   *   frame attribute with the URL and whether the last run shows.
+   */
+  public static function dataProviderOverviewRunOn(): array {
+    return [
+      'both, no result' => [RunOn::Both, NULL, '', '', 'src', FALSE],
+      'both, with result' => [RunOn::Both, new StoredResult(ResultStatus::Fail, 1000, 40), '', '', 'src', TRUE],
+      'page, stale result hidden' => [RunOn::Page, new StoredResult(ResultStatus::Fail, 1000, 40), '', '', 'src', FALSE],
+      'schedule, no result' => [RunOn::Schedule, NULL, 'skipped', 'Not run yet', 'data-src', FALSE],
+      'schedule, pass' => [RunOn::Schedule, new StoredResult(ResultStatus::Pass, 1000, 40), 'pass', 'OK (40ms)', 'data-src', TRUE],
+      'schedule, slow' => [RunOn::Schedule, new StoredResult(ResultStatus::Slow, 1000, 12000), 'slow', 'SLOW (12000ms)', 'data-src', TRUE],
+      'schedule, fail' => [RunOn::Schedule, new StoredResult(ResultStatus::Fail, 1000, 7, 'Token check'), 'fail', 'FAIL (7ms)', 'data-src', TRUE],
+      'schedule, stored as not run' => [RunOn::Schedule, new StoredResult(ResultStatus::Skipped, 1000), 'skipped', 'Not run yet', 'data-src', TRUE],
+    ];
+  }
+
+  /**
    * Test overview adds a frame per check with the integration's protocol.
    */
   #[DataProvider('dataProviderOverviewCheckFrame')]
@@ -632,9 +686,11 @@ class IntegrationReportControllerTest extends UnitTestCase {
    *   The check ID.
    * @param bool $access
    *   The check access.
+   * @param \Drupal\integration_report\Definition\RunOn $run_on
+   *   When the check runs.
    */
-  protected function createCheck(string $id, bool $access = TRUE): CheckDefinition {
-    return new CheckDefinition($id, $id, '', [], CheckDefinition::DEFAULT_SLOW_AFTER, $access);
+  protected function createCheck(string $id, bool $access = TRUE, RunOn $run_on = RunOn::Both): CheckDefinition {
+    return new CheckDefinition($id, $id, '', [], CheckDefinition::DEFAULT_SLOW_AFTER, $access, NULL, $run_on);
   }
 
   /**

@@ -30,6 +30,8 @@ use Symfony\Component\DependencyInjection\Attribute\AutowireIterator;
 
 /**
  * Runs the server steps of the included checks and notifies on changes.
+ *
+ * Checks that run only on page load are left out.
  */
 class ScheduledRunner implements ScheduledRunnerInterface {
 
@@ -162,7 +164,7 @@ class ScheduledRunner implements ScheduledRunnerInterface {
       $check_results = [];
 
       foreach ($this->getChecks($integration) as $check) {
-        if (!$check->access || !$this->isIncluded($include, $integration->getPluginId(), $check->id)) {
+        if (!$check->access || !$check->runOn->onSchedule() || !$this->isIncluded($include, $integration->getPluginId(), $check->id)) {
           continue;
         }
 

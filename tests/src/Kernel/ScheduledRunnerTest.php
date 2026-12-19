@@ -16,6 +16,7 @@ use Drupal\integration_report\Schedule\ScheduledRunner;
 use Drupal\integration_report\Schedule\ScheduledRunnerInterface;
 use Drupal\integration_report\Storage\ResultStore;
 use Drupal\integration_report\Storage\ResultStoreInterface;
+use Drupal\integration_report\Storage\StoredResult;
 use Drupal\KernelTests\KernelTestBase;
 use GuzzleHttp\Client;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -156,6 +157,41 @@ class ScheduledRunnerTest extends KernelTestBase {
       'integration and check' => [['integration_report_test_bystander', 'integration_report_test_payload/browser'], ['integration_report_test_bystander/bystander', 'integration_report_test_payload/browser']],
       'unknown IDs' => [['missing', 'integration_report_test_payload/missing'], []],
       'access is still required' => [['integration_report_test_catch_all'], []],
+    ];
+  }
+
+  /**
+   * Test that a run leaves out a page-only check and runs the others.
+   *
+   * @param string $run_on
+   *   When the payload check runs.
+   * @param array<string, string> $expected
+   *   The expected statuses of the report, keyed by '{integration}/{check}'.
+   */
+  #[DataProvider('dataProviderRunOn')]
+  public function testRunOn(string $run_on, array $expected): void {
+    $this->store()->set('integration_report_test_payload', 'payload', new StoredResult(ResultStatus::Fail, 1000));
+    $this->setPayload(['run_on' => $run_on]);
+    $this->config('integration_report.settings')->set('include', $run_on === 'page' ? ['integration_report_test_payload/payload'] : [])->save();
+
+    $this->assertSame($expected, $this->statuses($this->runner()->run()));
+
+    $stored = $this->store()->get('integration_report_test_payload', 'payload');
+    $this->assertNotNull($stored);
+    $this->assertSame(isset($expected['integration_report_test_payload/payload']) ? ResultStatus::Pass : ResultStatus::Fail, $stored->status, 'Only a check that ran replaces its stored result.');
+  }
+
+  /**
+   * Data provider for testRunOn().
+   *
+   * @return array<string, array{string, array<string, string>}>
+   *   When the payload check runs, and the expected statuses.
+   */
+  public static function dataProviderRunOn(): array {
+    return [
+      'both' => ['both', ['integration_report_test_bystander/bystander' => 'fail', 'integration_report_test_payload/payload' => 'pass']],
+      'schedule' => ['schedule', ['integration_report_test_bystander/bystander' => 'fail', 'integration_report_test_payload/payload' => 'pass']],
+      'page, even when included' => ['page', []],
     ];
   }
 

@@ -6,6 +6,7 @@ namespace Drupal\Tests\integration_report\Unit\Builder;
 
 use Drupal\integration_report\Builder\IntegrationBuilder;
 use Drupal\integration_report\Definition\CheckDefinition;
+use Drupal\integration_report\Definition\RunOn;
 use Drupal\integration_report\Result\StepResult;
 use Drupal\integration_report\Step\CallbackStep;
 use Drupal\integration_report\Step\StepInterface;
@@ -19,6 +20,7 @@ use PHPUnit\Framework\Attributes\Group;
  * @covers \Drupal\integration_report\Builder\IntegrationBuilder
  * @covers \Drupal\integration_report\Builder\CheckBuilder
  * @covers \Drupal\integration_report\Definition\CheckDefinition
+ * @covers \Drupal\integration_report\Definition\RunOn
  *
  * @group integration_report
  */
@@ -57,6 +59,36 @@ class IntegrationBuilderTest extends UnitTestCase {
     $this->assertSame([$listener], $checks[1]->steps);
     $this->assertSame(CheckDefinition::DEFAULT_SLOW_AFTER, $checks[1]->slowAfter);
     $this->assertTrue($checks[1]->access);
+    $this->assertSame(RunOn::Both, $checks[1]->runOn);
+  }
+
+  /**
+   * Test that a server check runs when its run-on setting says.
+   */
+  #[DataProvider('dataProviderRunOn')]
+  public function testRunOn(RunOn $run_on, bool $on_page, bool $on_schedule): void {
+    $check = (new IntegrationBuilder())->check('api', 'API')->step($this->createStep('reachable'));
+    $this->assertSame($check, $check->runOn($run_on));
+
+    $definition = $check->build();
+    $this->assertSame($run_on, $definition->runOn);
+    $this->assertSame($on_page, $definition->runOn->onPage());
+    $this->assertSame($on_schedule, $definition->runOn->onSchedule());
+  }
+
+  /**
+   * Data provider for testRunOn().
+   *
+   * @return array<string, array{\Drupal\integration_report\Definition\RunOn, bool, bool}>
+   *   The setting, and whether the check runs on page load and on the
+   *   schedule.
+   */
+  public static function dataProviderRunOn(): array {
+    return [
+      'both' => [RunOn::Both, TRUE, TRUE],
+      'page' => [RunOn::Page, TRUE, FALSE],
+      'schedule' => [RunOn::Schedule, FALSE, TRUE],
+    ];
   }
 
   /**

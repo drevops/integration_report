@@ -12,6 +12,10 @@
  * - summary: The text under the name. The renderer filters a #description
  *   string as markup, so the text uses this name and Twig escapes it.
  * - region_id: The ID of the region that the heading button shows and hides.
+ * - status: The status that the row starts with: 'pass', 'slow', 'fail' or
+ *   'skipped' for a check that doesn't run on page load, or an empty string
+ *   while its frame runs it.
+ * - status_text: The text of the starting status, or an empty string.
  * - last_run: The line about the last scheduled run, or NULL for none.
  * - last_run_status: The status of the last scheduled run: 'pass', 'slow',
  *   'fail' or 'skipped', or an empty string for none.
@@ -20,7 +24,21 @@
  * @ingroup themeable
  */
 #}
-<div class="integration-report-check warning" data-status-result="{{ check_key }}">
+{%
+  set status_classes = {
+    'pass': 'ok',
+    'slow': 'warning',
+    'fail': 'error',
+  }
+%}
+{%
+  set classes = [
+    'integration-report-check',
+    status ? 'status-report-complete' : 'warning',
+    status_classes[status] ?? '',
+  ]
+%}
+<div class="{{ classes|join(' ')|trim }}" data-status-result="{{ check_key }}"{% if status %} data-status="{{ status }}"{% endif %}>
   <div class="integration-report-check__header">
     <h3 class="integration-report-check__heading">
       <button type="button" class="integration-report-toggle" aria-expanded="false" aria-controls="{{ region_id }}">
@@ -30,11 +48,11 @@
         {% endif %}
         <span class="integration-report-check__result">
           <span class="ajax-progress ajax-progress-throbber"><span class="throbber">&nbsp;</span></span>
-          <span class="integration-report-status status-report-response">{{ 'Loading...'|t }}</span>
+          <span class="integration-report-status status-report-response">{{ status ? status_text : 'Loading...'|t }}</span>
         </span>
       </button>
     </h3>
-    <button type="button" class="button button--small integration-report-rerun" data-rerun-check="{{ check_key }}" disabled>
+    <button type="button" class="button button--small integration-report-rerun" data-rerun-check="{{ check_key }}"{% if not status %} disabled{% endif %}>
       {{- 'Run again'|t -}}
       <span class="visually-hidden"> {{ label }}</span>
     </button>

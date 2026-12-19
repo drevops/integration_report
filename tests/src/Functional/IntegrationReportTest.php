@@ -116,6 +116,49 @@ class IntegrationReportTest extends BrowserTestBase {
   }
 
   /**
+   * Test the row of a schedule-only check, with and without a stored result.
+   */
+  public function testReportPageScheduleOnly(): void {
+    $row = '[data-status-result="integration_report_test_payload/payload"]';
+    \Drupal::state()->set('integration_report_test.payload', ['run_on' => 'schedule']);
+    $this->logInWithPermission();
+
+    $this->drupalGet('/admin/reports/integrations');
+    $this->assertSession()->elementExists('css', $row . '.status-report-complete[data-status="skipped"]');
+    $this->assertSession()->elementNotExists('css', $row . '.warning');
+    $this->assertSession()->elementTextEquals('css', $row . ' .status-report-response', 'Not run yet');
+    $this->assertSession()->elementExists('css', $row . ' [data-rerun-check]:not([disabled])');
+    $this->assertSession()->elementExists('css', $row . ' iframe[data-src$="/admin/reports/integrations/integration_report_test_payload/payload"]:not([src])');
+    $this->assertSession()->elementExists('css', '[data-status-result="integration_report_test_bystander/bystander"].warning:not(.status-report-complete) [data-rerun-check][disabled]');
+
+    $time = \Drupal::time()->getRequestTime() - 900;
+    \Drupal::service(ResultStoreInterface::class)->set('integration_report_test_payload', 'payload', new StoredResult(ResultStatus::Fail, $time, 12, 'Result', 'The payload failed the check.'));
+
+    $this->drupalGet('/admin/reports/integrations');
+    $this->assertSession()->elementExists('css', $row . '.status-report-complete.error[data-status="fail"]');
+    $this->assertSession()->elementTextEquals('css', $row . ' .status-report-response', 'FAIL (12ms)');
+    $this->assertSession()->elementTextContains('css', $row . ' .integration-report-last-run--fail', 'Last scheduled run: FAIL, 15 minutes ago. Result: The payload failed the check.');
+
+    // "Run again" loads the frame from the same route.
+    $this->drupalGet('admin/reports/integrations/integration_report_test_payload/payload');
+    $this->assertSession()->statusCodeEquals(200);
+    $this->assertSession()->responseContains('"status":"pass"');
+  }
+
+  /**
+   * Test that a page-only check hides a stored result from an earlier run.
+   */
+  public function testReportPagePageOnly(): void {
+    \Drupal::state()->set('integration_report_test.payload', ['run_on' => 'page']);
+    \Drupal::service(ResultStoreInterface::class)->set('integration_report_test_payload', 'payload', new StoredResult(ResultStatus::Fail, \Drupal::time()->getRequestTime(), 12));
+    $this->logInWithPermission();
+
+    $this->drupalGet('/admin/reports/integrations');
+    $this->assertSession()->elementExists('css', '[data-status-result="integration_report_test_payload/payload"].warning:not(.status-report-complete) iframe[src$="/admin/reports/integrations/integration_report_test_payload/payload"]');
+    $this->assertSession()->elementNotExists('css', '.integration-report-last-run');
+  }
+
+  /**
    * Test the link from the report page to the settings form.
    */
   public function testSettingsLocalAction(): void {

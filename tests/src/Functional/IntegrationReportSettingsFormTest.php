@@ -108,6 +108,24 @@ class IntegrationReportSettingsFormTest extends BrowserTestBase {
     $this->assertSession()->fieldNotExists('include[integration_report_test_payload][integration_report_test_payload/browser]');
     $this->assertSession()->fieldExists('include[integration_report_test_catch_all][integration_report_test_catch_all]');
     $this->assertSession()->fieldNotExists('include[integration_report_test_catch_all][integration_report_test_catch_all/catch_all]');
+    $this->assertSession()->elementTextEquals('css', 'label[for="edit-include-integration-report-test-payload-integration-report-test-payloadpayload"]', 'Payload check');
+  }
+
+  /**
+   * Test that the form leaves out a page-only check and marks a schedule-only.
+   */
+  public function testIncludeOptionsRunOn(): void {
+    $this->logIn(['administer integration report']);
+
+    \Drupal::state()->set('integration_report_test.payload', ['run_on' => 'page']);
+    $this->drupalGet(static::PATH);
+    $this->assertSession()->fieldExists(static::PAYLOAD_ALL);
+    $this->assertSession()->fieldNotExists(static::PAYLOAD_CHECK);
+
+    \Drupal::state()->set('integration_report_test.payload', ['run_on' => 'schedule']);
+    $this->drupalGet(static::PATH);
+    $this->assertSession()->fieldExists(static::PAYLOAD_CHECK);
+    $this->assertSession()->elementTextEquals('css', 'label[for="edit-include-integration-report-test-payload-integration-report-test-payloadpayload"]', 'Payload check (schedule only)');
   }
 
   /**

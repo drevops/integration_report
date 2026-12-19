@@ -12,6 +12,7 @@ use Drupal\Core\Url;
 use Drupal\integration_report\Attribute\Integration;
 use Drupal\integration_report\Browser\BrowserPage;
 use Drupal\integration_report\Builder\IntegrationBuilder;
+use Drupal\integration_report\Definition\RunOn;
 use Drupal\integration_report\IntegrationBase;
 use Drupal\integration_report\Result\StepResult;
 use Drupal\integration_report\ServerCall\ServerCallRequest;
@@ -32,6 +33,8 @@ use Drupal\integration_report_test\PayloadBrowserData;
  * - 'access' (bool): the integration access. Defaults to TRUE.
  * - 'check_access' (bool): the access of the 'payload' check. Defaults to
  *   TRUE.
+ * - 'run_on' (string): when the 'payload' check runs: 'both', 'page' or
+ *   'schedule'. Defaults to 'both'.
  * - 'browser' (string): a script in the module's 'js' directory that the
  *   'browser' check runs.
  * - 'browser_page' (string): 'minimal' or 'anonymous'. Defaults to
@@ -84,7 +87,8 @@ class PayloadTestIntegration extends IntegrationBase {
     $payload = $this->payload();
     $check = $integration->check('payload', 'Payload check')
       ->description('Payload check description')
-      ->access($payload['check_access'] ?? TRUE);
+      ->access($payload['check_access'] ?? TRUE)
+      ->runOn(RunOn::from($payload['run_on'] ?? 'both'));
 
     $messages = array_merge($payload['messages'] ?? [], array_map(Markup::create(...), $payload['markup_messages'] ?? []));
 

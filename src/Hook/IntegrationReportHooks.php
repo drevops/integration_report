@@ -59,6 +59,8 @@ class IntegrationReportHooks {
           'label' => '',
           'summary' => '',
           'region_id' => '',
+          'status' => '',
+          'status_text' => '',
           'last_run' => NULL,
           'last_run_status' => '',
           'frame' => [],
