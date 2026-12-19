@@ -149,13 +149,23 @@ class IntegrationReportPageJsTest extends IntegrationReportPayloadJsTestBase {
   public function testRerunIntegration(): void {
     $this->visitReportPage(['success' => TRUE, 'browser' => 'marker.js']);
     $this->waitForGroupStatus(static::PAYLOAD_GROUP, 'OK');
-    $this->getSession()->executeScript('window.integrationReportTestPage = true');
+
+    // Count the browser check results that arrive after the click.
+    $this->getSession()->executeScript(<<<JS
+      window.integrationReportTestPage = true;
+      window.integrationReportTestBrowserResults = 0;
+      const browserDone = Drupal.IntegrationReport.browserDone;
+      Drupal.IntegrationReport.browserDone = function (key, settings) {
+        window.integrationReportTestBrowserResults += 1;
+        return browserDone.call(this, key, settings);
+      };
+    JS);
 
     \Drupal::state()->set('integration_report_test.payload', ['success' => FALSE, 'browser' => 'marker.js']);
     $this->jsClick(static::PAYLOAD_GROUP . ' [data-rerun-integration]');
 
     $this->waitForGroupStatus(static::PAYLOAD_GROUP, 'FAIL');
-    $this->assertJsCondition('document.querySelector(' . json_encode(static::BROWSER_ROW) . ').classList.contains("status-report-complete")', 15000);
+    $this->assertJsCondition('window.integrationReportTestBrowserResults === 1 && document.querySelector(' . json_encode(static::BROWSER_ROW) . ').classList.contains("status-report-complete")', 15000);
 
     $browser_row = $this->getSession()->getPage()->find('css', static::BROWSER_ROW);
     $this->assertNotNull($browser_row);
