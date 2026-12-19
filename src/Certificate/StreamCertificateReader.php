@@ -7,9 +7,9 @@ namespace Drupal\integration_report\Certificate;
 /**
  * Reads a certificate over a TLS connection with PHP streams.
  *
- * Verification is off, so an expired or self-signed certificate can still be
- * read. The reader reports the expiry date only; it doesn't vouch for the
- * certificate chain or the host name.
+ * The first handshake verifies the chain and the host name. When it fails, a
+ * second handshake without verification reads the certificate, which is then
+ * marked untrusted, so an expired certificate still reports its date.
  */
 class StreamCertificateReader implements CertificateReaderInterface {
 
@@ -17,7 +17,7 @@ class StreamCertificateReader implements CertificateReaderInterface {
    * Constructs a StreamCertificateReader.
    *
    * @param float $timeout
-   *   Seconds that the connection and the handshake may take.
+   *   Seconds that each connection and its handshake may take.
    */
   public function __construct(
     protected readonly float $timeout = 10.0,
@@ -26,33 +26,20 @@ class StreamCertificateReader implements CertificateReaderInterface {
   /**
    * {@inheritdoc}
    */
-  public function read(string $host, int $port): int {
-    $context = stream_context_create([
-      'ssl' => [
-        'capture_peer_cert' => TRUE,
-        'peer_name' => $host,
-        'SNI_enabled' => TRUE,
-        'verify_peer' => FALSE,
-        'verify_peer_name' => FALSE,
-      ],
-    ]);
+  public function read(string $host, int $port): Certificate {
+    $certificate = $this->connect($host, $port, TRUE);
 
-    $stream = @stream_socket_client(sprintf('ssl://%s:%d', $host, $port), $error_code, $error_message, $this->timeout, STREAM_CLIENT_CONNECT, $context);
-
-    if ($stream === FALSE) {
-      throw new CertificateReadException(sprintf('Could not connect to %s:%d: %s', $host, $port, $error_message));
+    if ($certificate instanceof \OpenSSLCertificate) {
+      return new Certificate($this->expiryOf($certificate), TRUE);
     }
 
-    $params = stream_context_get_params($stream);
-    fclose($stream);
-
-    $certificate = $params['options']['ssl']['peer_certificate'] ?? NULL;
+    $certificate = $this->connect($host, $port, FALSE);
 
     if (!$certificate instanceof \OpenSSLCertificate) {
-      throw new CertificateReadException(sprintf('%s:%d presented no certificate.', $host, $port));
+      throw new CertificateReadException(sprintf('Could not read the certificate of %s:%d.', $host, $port));
     }
 
-    return $this->expiryOf($certificate);
+    return new Certificate($this->expiryOf($certificate), FALSE);
   }
 
   /**
@@ -76,6 +63,44 @@ class StreamCertificateReader implements CertificateReaderInterface {
     }
 
     return $expiry;
+  }
+
+  /**
+   * Connects to a host and returns the certificate it presents.
+   *
+   * @param string $host
+   *   The host name.
+   * @param int $port
+   *   The port.
+   * @param bool $verify
+   *   Whether the handshake verifies the chain and the host name.
+   *
+   * @return \OpenSSLCertificate|null
+   *   The certificate, or NULL when the connection or the handshake fails.
+   */
+  protected function connect(string $host, int $port, bool $verify): ?\OpenSSLCertificate {
+    $context = stream_context_create([
+      'ssl' => [
+        'capture_peer_cert' => TRUE,
+        'peer_name' => $host,
+        'SNI_enabled' => TRUE,
+        'verify_peer' => $verify,
+        'verify_peer_name' => $verify,
+      ],
+    ]);
+
+    $stream = @stream_socket_client(sprintf('ssl://%s:%d', $host, $port), $error_code, $error_message, $this->timeout, STREAM_CLIENT_CONNECT, $context);
+
+    if ($stream === FALSE) {
+      return NULL;
+    }
+
+    $params = stream_context_get_params($stream);
+    fclose($stream);
+
+    $certificate = $params['options']['ssl']['peer_certificate'] ?? NULL;
+
+    return $certificate instanceof \OpenSSLCertificate ? $certificate : NULL;
   }
 
 }

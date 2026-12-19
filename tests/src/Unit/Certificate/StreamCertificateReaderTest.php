@@ -42,7 +42,7 @@ class StreamCertificateReaderTest extends UnitTestCase {
    */
   public function testReadRefusedConnection(): void {
     $this->expectException(CertificateReadException::class);
-    $this->expectExceptionMessage('Could not connect to 127.0.0.1:1');
+    $this->expectExceptionMessage('Could not read the certificate of 127.0.0.1:1.');
 
     (new StreamCertificateReader(1.0))->read('127.0.0.1', 1);
   }

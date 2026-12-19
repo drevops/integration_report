@@ -15,8 +15,9 @@ use Drupal\integration_report\Result\StepResult;
 /**
  * A step that fails when a host's TLS certificate expires within some days.
  *
- * The step checks the expiry date only. The certificate chain and the host
- * name are left to the HTTP steps, which fail on an untrusted certificate.
+ * An expired certificate fails as expired, whether or not it is trusted.
+ * Any other certificate that doesn't verify against a trusted root and the
+ * host name fails as untrusted.
  */
 class CertificateExpiryStep extends StepBase {
 
@@ -76,12 +77,13 @@ class CertificateExpiryStep extends StepBase {
     $arguments = ['@host' => $this->host, '@port' => $this->port];
 
     try {
-      $expiry = $this->reader->read($this->host, $this->port);
+      $certificate = $this->reader->read($this->host, $this->port);
     }
     catch (CertificateReadException) {
       return StepResult::fail($this->t('Could not read the certificate of @host:@port.', $arguments));
     }
 
+    $expiry = $certificate->expiry;
     $remaining = $expiry - $this->time->getCurrentTime();
     $arguments += [
       '@date' => gmdate('Y-m-d', $expiry),
@@ -91,6 +93,12 @@ class CertificateExpiryStep extends StepBase {
 
     if ($remaining <= 0) {
       return StepResult::fail($this->t('The certificate of @host:@port expired on @date.', $arguments));
+    }
+
+    // An untrusted certificate's date can come from anyone on the network
+    // path, so it can't pass the step.
+    if (!$certificate->trusted) {
+      return StepResult::fail($this->t('The certificate of @host:@port is not trusted or does not match the host name.', $arguments));
     }
 
     if ($remaining < $this->days * static::DAY) {

@@ -10,19 +10,19 @@ namespace Drupal\integration_report\Certificate;
 interface CertificateReaderInterface {
 
   /**
-   * Returns when the certificate of a host expires.
+   * Returns the expiry and the trust of the certificate of a host.
    *
    * @param string $host
    *   The host name.
    * @param int $port
    *   The port.
    *
-   * @return int
-   *   The Unix timestamp after which the certificate is no longer valid.
+   * @return \Drupal\integration_report\Certificate\Certificate
+   *   The certificate.
    *
    * @throws \Drupal\integration_report\Certificate\CertificateReadException
    *   When the connection fails or the certificate can't be read.
    */
-  public function read(string $host, int $port): int;
+  public function read(string $host, int $port): Certificate;
 
 }

@@ -126,17 +126,25 @@ The module ships 3 step classes:
 |---|---|
 | `HttpStatusStep` | The URL answers with the expected status code, `200` by default. It also takes the HTTP method |
 | `ResponseContainsStep` | The URL answers with a body that contains the given text |
-| `CertificateExpiryStep` | The TLS certificate of the host expires in the given number of days or later, `14` by default. It also takes the port, `443` by default |
+| `CertificateExpiryStep` | The host's TLS certificate is trusted, matches the host name and expires in the given number of days or later, `14` by default. It also takes the port, `443` by default |
 
-The 2 HTTP steps fail with a message when the site can't connect to the URL. `CertificateExpiryStep` fails when the certificate expires within the given days, has already expired or can't be read. Its messages name only the host and port. The step reads only the expiry date, so pair it with an HTTP step to check that the certificate is trusted:
+The 2 HTTP steps fail with a message when the site can't connect to the URL.
+
+`CertificateExpiryStep` fails in 4 cases:
+
+- The certificate expires within the given days.
+- The certificate has already expired, even an untrusted one.
+- The certificate doesn't chain to a trusted root or doesn't match the host name.
+- The site can't connect or read the certificate.
+
+Its messages name only the host and port. To check that a payments API's certificate is valid for 14 more days:
 
 ```php
 $integration->check('api', $this->t('Payments API'))
-  ->step(new CertificateExpiryStep('certificate', $this->t('Certificate is valid for 14 days or more'), 'api.example.com', 443, 14))
-  ->step(new HttpStatusStep('health', $this->t('Health endpoint answers'), 'https://api.example.com/health'));
+  ->step(new CertificateExpiryStep('certificate', $this->t('Certificate is valid for 14 days or more'), 'api.example.com', 443, 14));
 ```
 
-The certificate read has its own 10-second connection limit, separate from the step time limit of scheduled runs.
+The step opens its own TLS connection, so the step time limit of scheduled runs doesn't apply to it. Each connection can take up to 10 seconds. When the verified connection fails, `CertificateExpiryStep` connects a second time without verification to read the date of an expired certificate.
 
 For a step of your own, pass a method to `CallbackStep`. The method receives a `StepContext`, which holds the site's HTTP client and the results of the earlier steps of the check. A step passes a value on with `StepResult::pass($message, $value)`, and a later step reads it with `$context->value('step_id')`:
 
