@@ -20,6 +20,7 @@ use Drupal\integration_report\Result\StepResult;
 use Drupal\integration_report\ServerCall\ServerCallRequest;
 use Drupal\integration_report\ServerCall\ServerCallResponse;
 use Drupal\integration_report\Step\CallbackStep;
+use Drupal\integration_report\Step\CertificateExpiryStep;
 use Drupal\integration_report\Step\HttpStatusStep;
 use Drupal\integration_report\Step\ResponseContainsStep;
 use Drupal\integration_report\Step\StepContext;
@@ -110,6 +111,11 @@ class IntegrationReportExamplePaymentsIntegration extends IntegrationBase {
       ->step(new ResponseContainsStep('status', $this->t('Status page reports no incidents'), 'https://status.example.com', 'All systems operational'))
       // A passing check that takes 2 seconds or more shows as slow.
       ->slowAfter(2000);
+
+    // A check of its own for the certificate, so a certificate that expires
+    // soon doesn't skip the API steps above.
+    $integration->check('certificate', $this->t('API certificate'))
+      ->step(new CertificateExpiryStep('expiry', $this->t('Certificate is valid for 30 days or more'), host: 'api.example.com', days: 30));
 
     // A check with a custom step that reads the result of the step before it.
     $integration->check('auth', $this->t('API key'))

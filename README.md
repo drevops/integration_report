@@ -120,14 +120,61 @@ To add content below the checks of an integration, return a render array from `b
 
 A step is an object that implements `StepInterface`. Its `run()` method returns a `StepResult`, created with `StepResult::pass()`, `StepResult::fail()` or `StepResult::skipped()`, each with an optional message.
 
-The module ships 2 step classes:
+The module ships 3 step classes:
 
 | Class | Passes when |
 |---|---|
 | `HttpStatusStep` | The URL answers with the expected status code, `200` by default. It also takes the HTTP method |
 | `ResponseContainsStep` | The URL answers with a body that contains the given text |
+| `CertificateExpiryStep` | The host's TLS certificate is trusted, matches the host name and expires in the given number of days or later, `14` by default. It also takes the port, `443` by default |
 
-Both steps fail with a message when the site can't connect to the URL.
+The 2 HTTP steps fail with a message when the site can't connect to the URL.
+
+`CertificateExpiryStep` fails in 4 cases:
+
+- The certificate expires within the given days.
+- The certificate has already expired, even an untrusted one.
+- The certificate doesn't chain to a trusted root or doesn't match the host name.
+- The site can't connect or read the certificate.
+
+Its messages name only the host and port.
+
+#### Add a certificate check
+
+`CertificateExpiryStep` runs only in the checks you add it to. In your integration's `define()`, pass it to `step()` as you would any other step. Its constructor takes the following arguments:
+
+| Argument | Default | Description |
+|---|---|---|
+| `id` | Required | The step ID, unique within its check |
+| `label` | Required | The step label on the report page |
+| `host` | Required | The host whose certificate the step reads |
+| `port` | `443` | The port of the TLS service |
+| `days` | `14` | The step fails when the certificate expires within this many days. `0` fails only an expired certificate |
+| `reader` | A `StreamCertificateReader` | Reads the certificate. See [Read the certificate another way](#read-the-certificate-another-way) |
+| `time` | The system time | A `TimeInterface` that gives the current time, for tests |
+
+Name the optional arguments you set, so you can skip the ones that keep their default. To fail a check when the payments API's certificate has fewer than 30 days left:
+
+```php
+$integration->check('certificate', $this->t('API certificate'))
+  ->step(new CertificateExpiryStep('expiry', $this->t('Certificate is valid for 30 days or more'), host: 'api.example.com', days: 30));
+```
+
+A failed step skips the steps after it in the same check. Give the certificate step a check of its own, as in this example, so the HTTP steps of your API check still run when the certificate is about to expire.
+
+`CertificateExpiryStep` runs wherever its check runs: on the report page, and in scheduled runs when the settings include its check. When its check starts failing in a scheduled run, the run sends a notification as it does for any other check. A passing result carries the expiry timestamp as its value, so a later step in the same check reads it with `$context->value('expiry')`.
+
+The step opens its own TLS connection, so the step time limit of scheduled runs doesn't apply to it. Each connection can take up to 10 seconds. When the verified connection fails, `CertificateExpiryStep` connects a second time without verification to read the date of an expired certificate.
+
+#### Read the certificate another way
+
+To read the certificate through a proxy or with a different time limit, pass your own reader as `reader`. A reader implements `CertificateReaderInterface`. Its `read($host, $port)` method returns a `Certificate` with the expiry timestamp and whether the certificate is trusted, or throws `CertificateReadException`. For a shorter time limit alone, pass the shipped reader with the seconds that each connection can take:
+
+```php
+new CertificateExpiryStep('expiry', $this->t('Certificate is valid'), host: 'api.example.com', reader: new StreamCertificateReader(5.0));
+```
+
+An integration plugin autowires its constructor, so it can take a reader service of your own and pass it to each step it adds.
 
 For a step of your own, pass a method to `CallbackStep`. The method receives a `StepContext`, which holds the site's HTTP client and the results of the earlier steps of the check. A step passes a value on with `StepResult::pass($message, $value)`, and a later step reads it with `$context->value('step_id')`:
 
