@@ -1,0 +1,33 @@
+/**
+ * @file
+ * Styles of the scheduled runs page.
+ */
+.integration-report-schedule-summary {
+  margin-bottom: 1rem;
+}
+
+.integration-report-schedule__result,
+.integration-report-schedule__time {
+  white-space: nowrap;
+}
+
+.integration-report-schedule__status {
+  border-radius: 4px;
+  font-weight: bold;
+  padding: 0.125rem 0.5rem;
+}
+
+.integration-report-schedule__status--pass {
+  background-color: #f3faef;
+  color: #325e1c;
+}
+
+.integration-report-schedule__status--slow {
+  background-color: #fdf8ed;
+  color: #734c00;
+}
+
+.integration-report-schedule__status--fail {
+  background-color: #fcf4f2;
+  color: #a51b00;
+}

@@ -3,3 +3,4 @@ integration_report.settings:
   route_name: integration_report.settings
   appears_on:
     - integration_report.overview
+    - integration_report.scheduled_runs

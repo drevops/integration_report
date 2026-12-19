@@ -11,6 +11,7 @@ use Drupal\Core\Http\ClientFactory;
 use Drupal\Core\Lock\LockBackendInterface;
 use Drupal\Core\State\StateInterface;
 use Drupal\Core\Utility\Error;
+use Drupal\integration_report\Definition\CheckDefinition;
 use Drupal\integration_report\IntegrationInterface;
 use Drupal\integration_report\IntegrationPluginManagerInterface;
 use Drupal\integration_report\Notification\CheckChange;
@@ -125,15 +126,9 @@ class ScheduledRunner implements ScheduledRunnerInterface {
    * {@inheritdoc}
    */
   public function runIfDue(): ?Report {
-    $interval = $this->settings()->get('interval');
+    $next_run = $this->getNextRun();
 
-    if (!is_int($interval) || $interval < 1) {
-      return NULL;
-    }
-
-    $last_run = $this->state->get(static::LAST_RUN_KEY, 0);
-
-    if (is_int($last_run) && $this->time->getRequestTime() - $last_run < $interval) {
+    if ($next_run === NULL || $this->time->getRequestTime() < $next_run) {
       return NULL;
     }
 
@@ -146,13 +141,67 @@ class ScheduledRunner implements ScheduledRunnerInterface {
   }
 
   /**
+   * {@inheritdoc}
+   */
+  public function getInterval(): int {
+    $interval = $this->settings()->get('interval');
+
+    return is_int($interval) && $interval > 0 ? $interval : 0;
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function getLastRun(): ?int {
+    $last_run = $this->state->get(static::LAST_RUN_KEY);
+
+    return is_int($last_run) ? $last_run : NULL;
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function getNextRun(): ?int {
+    $interval = $this->getInterval();
+
+    if ($interval === 0) {
+      return NULL;
+    }
+
+    $last_run = $this->getLastRun();
+
+    return $last_run === NULL ? $this->time->getRequestTime() : $last_run + $interval;
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function isRunning(): bool {
+    return !$this->lock->lockMayBeAvailable(static::LOCK_NAME);
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function getCheckSchedule(string $integration_id, CheckDefinition $check): CheckSchedule {
+    if (!$check->runOn->onSchedule()) {
+      return CheckSchedule::PageOnly;
+    }
+
+    if (!$this->isIncluded($this->includedIds(), $integration_id, $check->id)) {
+      return CheckSchedule::NotSelected;
+    }
+
+    return $check->isBrowser() ? CheckSchedule::NeedsBrowser : CheckSchedule::Scheduled;
+  }
+
+  /**
    * Runs the included checks and returns their report.
    *
    * @param int $time
    *   The Unix timestamp of the run.
    */
   protected function buildReport(int $time): Report {
-    $include = $this->includedIds();
     $http_client = $this->createHttpClient();
     $integration_results = [];
 
@@ -164,12 +213,14 @@ class ScheduledRunner implements ScheduledRunnerInterface {
       $check_results = [];
 
       foreach ($this->getChecks($integration) as $check) {
-        if (!$check->access || !$check->runOn->onSchedule() || !$this->isIncluded($include, $integration->getPluginId(), $check->id)) {
+        $schedule = $this->getCheckSchedule($integration->getPluginId(), $check);
+
+        if (!$check->access || $schedule === CheckSchedule::PageOnly || $schedule === CheckSchedule::NotSelected) {
           continue;
         }
 
-        // A browser check needs a browser, so its result has no step results.
-        if ($check->isBrowser()) {
+        // The report lists an included browser check with no step results.
+        if ($schedule === CheckSchedule::NeedsBrowser) {
           $check_results[] = new CheckResult($check->id, [], $check->slowAfter, $check->label);
           continue;
         }
