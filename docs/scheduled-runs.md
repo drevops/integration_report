@@ -31,7 +31,7 @@ The `integration_report.settings` config holds the following settings:
 | `recipients` | `[]` | Email addresses that get the notifications. Each address gets its own email. |
 | `digest` | `false` | If `true`, each notification also lists every other check that is still failing. If `false`, it lists only the checks that changed. |
 
-To run every check each hour and email 2 people from the command line:
+To run every check each hour and email 2 people from the command line, keep `include` empty and follow these steps:
 
 1. Set the interval in seconds:
 

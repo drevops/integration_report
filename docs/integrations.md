@@ -60,10 +60,10 @@ $integration->check('auth', $this->t('API key'))
 
 ## Change another module's integration
 
-To hide or reorder the integration of another module, implement `hook_integration_report_info_alter()`. It receives the plugin definitions, keyed by plugin ID. Each definition holds the properties of the attribute, plus `class` and `provider`:
+To hide or reorder the integration of another module, implement `hook_integration_report_info_alter()`, such as in `my_module.module`. It receives the plugin definitions, keyed by plugin ID. Each definition holds the properties of the attribute, plus `class` and `provider`:
 
 ```php
-function hook_integration_report_info_alter(array &$definitions): void {
+function my_module_integration_report_info_alter(array &$definitions): void {
   // Hide an integration of another module.
   unset($definitions['other_module_integration']);
 
