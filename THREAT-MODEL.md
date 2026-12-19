@@ -65,7 +65,7 @@
 - sinks: `buildCheckPage()`, which runs steps and their outbound calls; the browser page, which loads a script that P7 names into an opaque origin; server call handlers, which run as the viewer; the body of the 400 response; the overview render array.
 
 ### S2 Integration API and step results
-- paths: `src/Integration*.php`, `src/Attribute/**`, `src/Builder/**`, `src/Definition/**`, `src/Step/**`, `src/Result/**`, `src/Runner/**`, `src/Controller/**`, `integration_report.services.yml`, `integration_report.api.php`, `modules/integration_report_example/**`
+- paths: `src/Integration*.php`, `src/Attribute/**`, `src/Builder/**`, `src/Certificate/**`, `src/Definition/**`, `src/Step/**`, `src/Result/**`, `src/Runner/**`, `src/Controller/**`, `integration_report.services.yml`, `integration_report.api.php`, `modules/integration_report_example/**`
 - reached by: P1, P7
 - input: the step results (status and message), whose messages can carry text from P1's responses; the attribute settings, the checks and steps, the browser scripts, data and server call handlers, and the `build()` render array from P7, after `hook_integration_report_info_alter()`.
 - invariants:

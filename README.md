@@ -120,14 +120,23 @@ To add content below the checks of an integration, return a render array from `b
 
 A step is an object that implements `StepInterface`. Its `run()` method returns a `StepResult`, created with `StepResult::pass()`, `StepResult::fail()` or `StepResult::skipped()`, each with an optional message.
 
-The module ships 2 step classes:
+The module ships 3 step classes:
 
 | Class | Passes when |
 |---|---|
 | `HttpStatusStep` | The URL answers with the expected status code, `200` by default. It also takes the HTTP method |
 | `ResponseContainsStep` | The URL answers with a body that contains the given text |
+| `CertificateExpiryStep` | The TLS certificate of the host expires in the given number of days or later, `14` by default. It also takes the port, `443` by default |
 
-Both steps fail with a message when the site can't connect to the URL.
+The 2 HTTP steps fail with a message when the site can't connect to the URL. `CertificateExpiryStep` fails when the certificate expires within the given days, has already expired or can't be read. Its messages name only the host and port. The step reads only the expiry date, so pair it with an HTTP step to check that the certificate is trusted:
+
+```php
+$integration->check('api', $this->t('Payments API'))
+  ->step(new CertificateExpiryStep('certificate', $this->t('Certificate is valid for 14 days or more'), 'api.example.com', 443, 14))
+  ->step(new HttpStatusStep('health', $this->t('Health endpoint answers'), 'https://api.example.com/health'));
+```
+
+The certificate read has its own 10-second connection limit, separate from the step time limit of scheduled runs.
 
 For a step of your own, pass a method to `CallbackStep`. The method receives a `StepContext`, which holds the site's HTTP client and the results of the earlier steps of the check. A step passes a value on with `StepResult::pass($message, $value)`, and a later step reads it with `$context->value('step_id')`:
 
