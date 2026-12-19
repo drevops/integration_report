@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\integration_report\Controller;
 
 use Drupal\Component\Datetime\TimeInterface;
+use Drupal\Component\Render\PlainTextOutput;
 use Drupal\Core\Controller\ControllerBase;
 use Drupal\Core\Datetime\DateFormatterInterface;
 use Drupal\Core\Datetime\FormattedDateDiff;
@@ -233,7 +234,8 @@ class ScheduledRunsController extends ControllerBase {
       return '';
     }
 
-    return $result->message === '' ? (string) $this->t('@step failed.', ['@step' => $result->failedStep]) : $result->failedStep . ': ' . $result->message;
+    // The placeholder escapes the label, and the cell escapes the text again.
+    return $result->message === '' ? PlainTextOutput::renderFromHtml((string) $this->t('@step failed.', ['@step' => $result->failedStep])) : $result->failedStep . ': ' . $result->message;
   }
 
   /**

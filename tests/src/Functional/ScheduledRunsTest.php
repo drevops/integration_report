@@ -132,7 +132,7 @@ class ScheduledRunsTest extends BrowserTestBase {
     $store = \Drupal::service(ResultStoreInterface::class);
     $store->set('integration_report_test_bystander', 'bystander', new StoredResult(ResultStatus::Fail, $time, 12, 'Always fails', 'The service said <b>no</b>.'));
     $store->set('integration_report_test_payload', 'payload', new StoredResult(ResultStatus::Slow, $time, 15000));
-    $store->set('integration_report_example_site', 'home_page', new StoredResult(ResultStatus::Fail, $time, 3, 'Home page answers'));
+    $store->set('integration_report_example_site', 'home_page', new StoredResult(ResultStatus::Fail, $time, 3, 'Home page answers & redirects'));
     \Drupal::state()->set('integration_report_test.payload', ['browser' => 'marker.js']);
     $this->config('integration_report.settings')->set('include', ['integration_report_test_bystander', 'integration_report_test_payload', 'integration_report_example_site/home_page'])->save();
 
@@ -143,7 +143,7 @@ class ScheduledRunsTest extends BrowserTestBase {
     $this->assertRow('Bystander check', ['Bystander test integration', 'Bystander check', 'Yes', 'FAIL (12ms)', '(15 minutes ago)', 'Always fails: The service said <b>no</b>.'], 'fail');
     $this->assertRow('Payload check', ['Payload test integration', 'Payload check', 'Yes', 'SLOW (15000ms)', '(15 minutes ago)', ''], 'slow');
     $this->assertRow('Browser check', ['Payload test integration', 'Browser check', 'No, a browser check needs a browser', 'Not run yet', '', '']);
-    $this->assertRow('Home page', ['Example site', 'Home page', 'Yes', 'FAIL (3ms)', '(15 minutes ago)', 'Home page answers failed.'], 'fail');
+    $this->assertRow('Home page', ['Example site', 'Home page', 'Yes', 'FAIL (3ms)', '(15 minutes ago)', 'Home page answers & redirects failed.'], 'fail');
     $this->assertRow('Content type', ['Example site', 'Content type', 'No, not selected in the settings', 'Not run yet', '', '']);
     $this->assertRow('Server call round trip', ['Example browser check', 'Server call round trip', 'No, not selected in the settings', 'Not run yet', '', '']);
     $this->assertSession()->elementNotExists('css', 'table.integration-report-schedule b');
