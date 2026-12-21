@@ -10,7 +10,15 @@
     },
     "pinDigests": true,
     "branchPrefix": "deps/",
-    "enabledManagers": ["github-actions"],
+    "enabledManagers": ["github-actions", "custom.regex"],
+    "customManagers": [
+        {
+            "customType": "regex",
+            "managerFilePatterns": ["/^\\.github/workflows/[^/]+\\.ya?ml$/"],
+            "matchStrings": ["docker run .*? (?<depName>[\\w.-]+/[\\w.-]+):(?<currentValue>[\\w.-]+)@(?<currentDigest>sha256:[a-f0-9]{64})"],
+            "datasourceTemplate": "docker"
+        }
+    ],
     "packageRules": [
         {
             "matchUpdateTypes": ["major"],
@@ -29,6 +37,12 @@
             "matchFileNames": [".github/workflows/deploy.yml", ".github/workflows/draft-release-notes.yml"],
             "groupName": "deploy workflow actions",
             "groupSlug": "deploy",
+            "automerge": false
+        },
+        {
+            "matchFileNames": [".github/workflows/audit.yml"],
+            "groupName": "audit workflow actions",
+            "groupSlug": "audit",
             "automerge": false
         }
     ]
