@@ -283,6 +283,7 @@ CI runs the `Test` workflow, `test.yml`, on the pull request. Its `Test` checks 
 The `Test` checks run the PHPUnit tests on that site.
 The `Test` checks run the Jest tests.
 The `Lint` checks run the coding standards tools.
+CI also runs the `Audit` workflow, `audit.yml`, on the pull request. Its `Security` check scans the PHP code with Semgrep, and the JavaScript code and the workflows with CodeQL.
 A maintainer merges the pull request after every check passes and the review is done.
 
 ## Repository settings

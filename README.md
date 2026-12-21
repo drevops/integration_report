@@ -11,6 +11,8 @@
 [![GitHub Pull Requests](https://img.shields.io/github/issues-pr/drevops/integration_report.svg)](https://github.com/drevops/integration_report/pulls)
 [![Build, test and deploy](https://github.com/drevops/integration_report/actions/workflows/test.yml/badge.svg)](https://github.com/drevops/integration_report/actions/workflows/test.yml)
 [![codecov](https://codecov.io/gh/drevops/integration_report/graph/badge.svg)](https://codecov.io/gh/drevops/integration_report)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/drevops/integration_report/badge)](https://scorecard.dev/viewer/?uri=github.com/drevops/integration_report)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18464/badge)](https://www.bestpractices.dev/projects/18464)
 ![GitHub release (latest by date)](https://img.shields.io/github/v/release/drevops/integration_report)
 ![License: GPL-2.0-or-later](https://img.shields.io/badge/license-GPL--2.0--or--later-orange.svg)
 ![Renovate](https://img.shields.io/badge/renovate-enabled-green?logo=renovatebot)
