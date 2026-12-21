@@ -8,10 +8,18 @@ CLAUDE.md          export-ignore
 .gitattributes     export-ignore
 .github            export-ignore
 .gitignore         export-ignore
-.prettierignore    export-ignore
-.prettierrc.json   export-ignore
+/LICENSE           export-ignore
+renovate.json      export-ignore
+scripts            export-ignore
+tests              export-ignore
+
+# Files that a new project doesn't have, such as a tool configuration that
+# the project ejects from the tooling. Each entry keeps the file out of the
+# archive once the project adds it.
 .npmrc             export-ignore
 .skip_npm_build    export-ignore
+.prettierignore    export-ignore
+.prettierrc.json   export-ignore
 .stylelintrc.js    export-ignore
 .twig-cs-fixer.php export-ignore
 THREAT-MODEL.md    export-ignore
@@ -26,6 +34,3 @@ phpstan-baseline.neon export-ignore
 phpstan.neon       export-ignore
 phpunit.xml        export-ignore
 rector.php         export-ignore
-renovate.json      export-ignore
-scripts            export-ignore
-tests              export-ignore
