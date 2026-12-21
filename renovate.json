@@ -38,6 +38,12 @@
             "groupName": "deploy workflow actions",
             "groupSlug": "deploy",
             "automerge": false
+        },
+        {
+            "matchFileNames": [".github/workflows/audit.yml"],
+            "groupName": "audit workflow actions",
+            "groupSlug": "audit",
+            "automerge": false
         }
     ]
 }
