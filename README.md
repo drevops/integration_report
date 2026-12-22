@@ -68,7 +68,7 @@ protected function checkBalance(StepContext $context): StepResult {
 }
 ```
 
-If `getBalance()` throws an exception, the step fails and the site log has the details. [Write your own step](docs/steps.md#write-your-own-step) covers custom steps.
+Drupal injects the client by its class name. If your service has a different ID, add `#[Autowire(service: 'my_module.payment_client')]` to the argument, with your service's ID. If `getBalance()` throws an exception, the step fails and the site log has the details. [Write your own step](docs/steps.md#write-your-own-step) covers custom steps.
 
 ## Features
 
