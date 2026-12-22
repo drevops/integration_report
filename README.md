@@ -1,6 +1,9 @@
 <div align="center">
   <a href="" rel="noopener">
-  <img width=200px height=200px src="logo.png" alt="Integration Report logo"></a>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/logo-dark.png">
+    <img width=200px height=200px src="logo.png" alt="Integration Report logo">
+  </picture></a>
 </div>
 
 <h1 align="center">Integration Report</h1>
