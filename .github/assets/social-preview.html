@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Integration Report</title>
+<style>
+html, body { margin: 0; padding: 0; }
+body { width: 1280px; height: 640px; overflow: hidden; position: relative; }
+body { background: #eaf3f2; color: #10292a; font-family: 'Gill Sans'; }
+.badge { position: absolute; left: 80px; top: 72px; }
+.name { position: absolute; left: 212px; top: 74px; font-size: 52px; line-height: 1; font-weight: 700; font-family: 'Avenir Next'; letter-spacing: -1px; }
+.line { position: absolute; left: 80px; top: 244px; width: 540px; font-size: 56px; line-height: 1.12; }
+.url { position: absolute; left: 80px; top: 526px; font-size: 29px; color: #22706e; }
+.board { position: absolute; left: 690px; top: 72px; width: 510px; }
+.row { display: flex; justify-content: space-between; align-items: center; height: 86px; margin-bottom: 16px; padding: 0 28px; box-sizing: border-box; font-size: 32px; line-height: 1.1; border-left: 12px solid; background: #fff; }
+.row code { display: block; margin-top: 2px; font: 21px/1.2 'Menlo'; color: #4a6364; }
+.ok { border-color: #2f9e5b; } .ok b { color: #23804a; }
+.slow { border-color: #e0a100; } .slow b { color: #946a00; }
+.fail { border-color: #d6382d; background: #fdeceb; } .fail b { color: #b92a20; }
+</style></head>
+<body>
+<svg class="badge" width="108" height="108" viewBox="0 0 300 300"><defs><clipPath id="c108"><circle cx="150" cy="150" r="150"/></clipPath></defs><circle cx="150" cy="150" r="150" fill="#40acaa"/><g clip-path="url(#c108)"><polyline points="-16,151 71,151 85,121 112,185 140,54 175,240 198,151 316,151" fill="none" stroke="#fff" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/></g></svg><div class="name">Integration<br>Report</div><div class="line">Checks outside services with your Drupal site’s own code.</div><div class="url">github.com/drevops/integration_report</div><div class="board"><div class="row ok"><span>Payments<code>PaymentClient::getBalance()</code></span><b>OK</b></div><div class="row ok"><span>Single sign-on<code>LoginClient::getToken()</code></span><b>OK</b></div><div class="row slow"><span>Search<code>SearchClient::query()</code></span><b>SLOW</b></div><div class="row fail"><span>Email<code>MailClient::connect()</code></span><b>FAIL</b></div><div class="row ok"><span>Maps<code>MapClient::findAddress()</code></span><b>OK</b></div></div>
+</body>
+</html>

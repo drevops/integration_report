@@ -29,8 +29,9 @@
 
 ![The report page with every check passing and 2 checks expanded to their steps](.github/assets/screenshot.png)
 
-**Integration Report** checks the 3rd-party services your Drupal site calls and shows every result on 1 page. It's for developers and site maintainers whose sites depend on outside APIs. You write an integration plugin for each service, and define its checks and their steps. The page shows each check's result, time and step results. You can also write an integration for a module that has no status page of its own.
+**Integration Report** checks the 3rd-party services your Drupal site calls and shows every result on 1 page. Your checks can run the same code your site uses to connect to each service. It's for developers and site maintainers whose sites depend on outside APIs. You write an integration plugin for each service, and define its checks and their steps. The page shows each check's result, time and step results. You can also write an integration for a module that has no status page of its own.
 
+- [Why check with your own code](#why-check-with-your-own-code)
 - [Features](#features)
 - [Installation](#installation)
 - [Post-installation](#post-installation)
@@ -41,6 +42,31 @@
   - [Get started](docs/getting-started.md)
 - [Contributing](#contributing)
 - [Security](#security)
+
+## Why check with your own code
+
+An uptime monitor calls a service from outside your site. It can report that the service is up while your site can't use it, such as after an API key expires. An Integration Report check runs inside your site and can call the classes your site already uses to connect to the service. A failure in your code, credentials, settings or network then shows on the report page.
+
+For example, this check calls a `PaymentClient` service that a site uses to take payments:
+
+```php
+public function __construct(array $configuration, string $plugin_id, mixed $plugin_definition, protected PaymentClient $paymentClient) {
+  parent::__construct($configuration, $plugin_id, $plugin_definition);
+}
+
+public function define(IntegrationBuilder $integration): void {
+  $integration->check('account', $this->t('Payments account'))
+    ->step(new CallbackStep('balance', $this->t('Site can read the balance'), $this->checkBalance(...)));
+}
+
+protected function checkBalance(StepContext $context): StepResult {
+  $this->paymentClient->getBalance();
+
+  return StepResult::pass();
+}
+```
+
+If `getBalance()` throws an exception, the step fails and the site log has the details. [Write your own step](docs/steps.md#write-your-own-step) covers custom steps.
 
 ## Features
 
