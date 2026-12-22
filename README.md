@@ -5,6 +5,8 @@
 
 <h1 align="center">Integration Report</h1>
 
+<p align="center"><strong>Health checks that run your own Drupal code.</strong></p>
+
 <div align="center">
 
 [![GitHub Issues](https://img.shields.io/github/issues/drevops/integration_report.svg)](https://github.com/drevops/integration_report/issues)
