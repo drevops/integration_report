@@ -47,7 +47,7 @@
 - **All checks on 1 page** - **Reports > Integration report**, at `/admin/reports/integrations`, groups the checks under their integrations and runs a check again on request.
 - **Plugin per integration** - An integration is 1 plugin class with an `#[Integration]` attribute, and it needs no service definition.
 - **Typed checks and steps** - An integration defines its checks with a typed builder, and each check runs its steps in order.
-- **Ready-made steps** - Shipped step classes check an HTTP status or the text of a response, and a custom step is 1 PHP method.
+- **Ready-made steps** - Shipped step classes check an HTTP status, the text of a response or a TLS certificate, and a custom step is 1 PHP method.
 - **Isolated checks** - Each check runs in its own `<iframe>`, which suits checks that redirect, such as single sign-on (SSO).
 - **Browser checks** - A browser check runs a script in a sandboxed `<iframe>`, such as a vendor's JavaScript. The script can ask the site to run named server calls.
 - **Scheduled runs and alerts** - Cron runs the server steps of your checks and emails you when a check starts failing or recovers. A settings form sets the schedule and the recipients, and a **Scheduled runs** tab lists what the schedule runs with each last result.
@@ -56,10 +56,10 @@
 
 ## Installation
 
-The module requires Drupal 11.5 or newer, or Drupal 12, and PHP 8.3 or newer. Install it with Composer and enable it with Drush:
+The module requires Drupal 11.5 or newer, or Drupal 12, and PHP 8.3 or newer. This README describes 3.x. Keep the version in the Composer command, because Composer installs 2.x without it until 3.x has a stable release:
 
 ```bash
-composer require drupal/integration_report
+composer require 'drupal/integration_report:^3.0@alpha'
 drush pm:install integration_report
 ```
 
@@ -80,7 +80,7 @@ An integration describes 1 outside system your site depends on, such as Stripe. 
 A check runs in 1 or both of 2 ways:
 
 - **Live checks** run each time someone opens or reloads the report page, so the page shows the current state of each service.
-- **Scheduled checks** run on cron at the interval you set. The site stores each last result and emails the recipients you set when a check starts failing or recovers.
+- **Scheduled checks** run on cron at the interval you set, and each time you run `drush integration-report:run`. The site stores each last result and emails the recipients you set when a check starts failing or recovers.
 
 By default, every check runs live. It also runs on the schedule after you set an interval, as [Scheduled runs and notifications](docs/scheduled-runs.md) describes. To run a check 1 way only, call `runOn()`, as [Choose when a check runs](docs/concepts.md#choose-when-a-check-runs) describes.
 
@@ -160,22 +160,23 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for local development, building the site,
 
 ## Security
 
-The report page and its check URLs require the **Access integration report** permission. The page lists your site's integrations and runs their checks on each visit, so grant the permission only to trusted roles. The settings form requires the **Administer integration report** permission. The form sets who gets the notification emails, so grant this permission only to trusted roles too.
+The report page, its **Scheduled runs** tab and its check URLs require the **Access integration report** permission. The page lists your site's integrations and runs their live checks on each visit, so grant the permission only to trusted roles. The settings form requires the **Administer integration report** permission. The form sets who gets the notification emails, so grant this permission only to trusted roles too.
 
 ### How the page handles report output
 
 A step's message can hold text from the service it checks, such as an error from an API response. The page treats each part of an integration's output as follows:
 
 <details>
-<summary>Show how the page treats step messages, exceptions, <code>build()</code> output, browser scripts and notification emails</summary>
+<summary>Show how the page treats step messages, exceptions, <code>build()</code> output, browser scripts, notification emails and Drush output</summary>
 
-- **Step messages**: the check page renders the step results as an item list, which escapes plain-string messages. The report page accepts the result only from its own origin. Before it inserts the messages, it keeps only list, text and link tags. On those tags, it keeps only the `href`, `title` and `class` attributes. It drops `script`, `style`, `iframe`, `object`, `embed` and form elements with their content, and removes links with a `data:`, `javascript:` or `vbscript:` URL.
+- **Step messages**: the check page renders the step results as an item list, which escapes plain-string messages. The report page accepts the result only from its own origin. Before it inserts the messages, it keeps only list, text and link tags. On those tags, it keeps only the `href`, `title` and `class` attributes. It drops `script`, `style`, `iframe`, `object`, `embed` and form elements with their content, and removes the `href` of a link with a `data:`, `javascript:` or `vbscript:` URL.
 - **Names, labels and time**: inserted as plain text.
 - **Exceptions from steps**: logged with their full text. The page shows a generic failure message, because exception text can hold credentials or response data.
 - **Render array from `build()`**: rendered by Drupal, which filters a plain-string `#markup` with `Xss::filterAdmin()`. The filter removes `script`, `style` and `iframe` elements, `on*` and `style` attributes and `javascript:` URLs. The filter keeps tags such as `img` and `a`, so put text from the service you check in `#plain_text`, or escape it with `Html::escape()`. Drupal outputs a `Markup` object as it is, so wrap only your own markup in `Markup::create()`. To run a script, use a browser check.
 - **Browser check scripts**: run in a sandboxed frame, and their step messages show as plain text. [What the script can reach](docs/browser-checks.md#what-the-script-can-reach) covers the sandbox, the session cookie and server calls.
 - **Notification emails and stored results**: hold step messages as plain text, with the tags removed from markup. A notification shows each recipient which checks fail and why, so list only people who may see the report page.
 - **Report link in notification emails**: takes its host from the request that runs cron. Set `trusted_host_patterns` in `settings.php`, or run cron with `drush --uri=https://example.com cron`, so a forged `Host` header can't change the link.
+- **Drush output**: `drush integration-report:run` prints step messages as plain text and replaces control characters with spaces, so text from a service can't rewrite your terminal.
 
 </details>
 

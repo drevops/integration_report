@@ -16,7 +16,7 @@ The Integration Report Example module adds 2 integrations that check example.com
 1. Install Integration Report and the example module:
 
    ```bash
-   composer require drupal/integration_report
+   composer require 'drupal/integration_report:^3.0@alpha'
    drush pm:install integration_report integration_report_example
    ```
 
