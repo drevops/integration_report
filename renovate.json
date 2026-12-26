@@ -11,14 +11,6 @@
     "pinDigests": true,
     "branchPrefix": "deps/",
     "enabledManagers": ["github-actions", "custom.regex"],
-    "customManagers": [
-        {
-            "customType": "regex",
-            "managerFilePatterns": ["/^\\.github/workflows/[^/]+\\.ya?ml$/"],
-            "matchStrings": ["docker run .*? (?<depName>[\\w.-]+/[\\w.-]+):(?<currentValue>[\\w.-]+)@(?<currentDigest>sha256:[a-f0-9]{64})"],
-            "datasourceTemplate": "docker"
-        }
-    ],
     "packageRules": [
         {
             "matchUpdateTypes": ["major"],
@@ -34,16 +26,23 @@
             "groupSlug": "all"
         },
         {
-            "matchFileNames": [".github/workflows/deploy.yml", ".github/workflows/draft-release-notes.yml"],
+            "matchFileNames": [".github/workflows/assign-author.yml", ".github/workflows/deploy.yml", ".github/workflows/draft-release-notes.yml"],
             "groupName": "deploy workflow actions",
             "groupSlug": "deploy",
             "automerge": false
         },
         {
-            "matchFileNames": [".github/workflows/audit.yml"],
-            "groupName": "audit workflow actions",
-            "groupSlug": "audit",
+            "matchDepNames": ["*/scorecard-action"],
+            "groupName": "deploy workflow actions",
+            "groupSlug": "deploy",
             "automerge": false
+        }
+    ],
+    "customManagers": [
+        {
+            "customType": "regex",
+            "managerFilePatterns": ["/^\\.github/workflows/audit\\.yml$/"],
+            "matchStrings": ["#\\s*renovate:\\s*datasource=(?<datasource>docker)\\s+depName=(?<depName>\\S+)\\s*\\n(?:\\s*#.*\\n)*?\\s*[A-Z_]+_IMAGE:\\s*[^\\s:]+:(?<currentValue>[^\\s@]+)@(?<currentDigest>sha256:[0-9a-f]{64})"]
         }
     ]
 }
