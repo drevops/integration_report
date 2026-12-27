@@ -154,8 +154,14 @@ class IntegrationReportExamplePaymentsIntegration extends IntegrationBase {
    * step shows a generic failure.
    */
   protected function checkCurrency(StepContext $context): StepResult {
-    $response = $context->value('balance');
-    $data = json_decode((string) $response?->getBody(), TRUE);
+    $body = $context->value('balance')?->getBody();
+
+    // Decoding a large body can use up the memory of the whole run.
+    if ($body?->getSize() > 100000) {
+      return StepResult::fail($this->t('The balance answer is too large.'));
+    }
+
+    $data = json_decode((string) $body, TRUE);
 
     if (($data['currency'] ?? NULL) !== 'EUR') {
       return StepResult::fail($this->t('The balance is not in euros.'));

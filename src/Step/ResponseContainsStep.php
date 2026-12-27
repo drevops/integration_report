@@ -44,10 +44,10 @@ class ResponseContainsStep extends HttpStepBase {
     $body = (string) $response->getBody();
 
     if (str_contains($body, $this->text)) {
-      return StepResult::pass($this->t('@url answered with the expected text.', ['@url' => $this->url]), $body);
+      return StepResult::pass($this->t('@url answered with the expected text.', ['@url' => $this->displayUrl()]), $body);
     }
 
-    return StepResult::fail($this->t('@url answered without the expected text.', ['@url' => $this->url]));
+    return StepResult::fail($this->t('@url answered without the expected text.', ['@url' => $this->displayUrl()]));
   }
 
 }

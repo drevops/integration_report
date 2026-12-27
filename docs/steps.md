@@ -14,7 +14,9 @@ The module ships 3 step classes:
 | `ResponseContainsStep` | The URL answers with a body that contains the given text |
 | `CertificateExpiryStep` | The host's TLS certificate is trusted, matches the host name and expires in the given number of days or later, `14` by default. It also takes the port, `443` by default |
 
-The 2 HTTP steps fail with a message when the site can't connect to the URL.
+The 2 HTTP steps fail with a message when the site can't connect to the URL. They stop reading a response body at 10 MB, measured after decompression. For a larger body, `ResponseContainsStep` fails, and `HttpStatusStep` checks the status and passes on the response with an empty body.
+
+Their messages show the URL without user info, and with `***` for each query string value.
 
 ## Write your own step
 
@@ -28,13 +30,21 @@ $integration->check('orders', $this->t('Orders'))
 
 ```php
 protected function checkOrderCount(StepContext $context): StepResult {
-  $orders = json_decode((string) $context->value('list')->getBody(), TRUE);
+  $body = $context->value('list')->getBody();
+
+  if ($body->getSize() > 1000000) {
+    return StepResult::fail($this->t('The order list is too large.'));
+  }
+
+  $orders = json_decode((string) $body, TRUE);
 
   return $orders === [] ? StepResult::fail($this->t('The order list is empty.')) : StepResult::pass($this->t('@count orders.', ['@count' => count($orders)]));
 }
 ```
 
-`HttpStatusStep` passes on the response as its value, so the `count` step reads the response of the `list` step.
+`HttpStatusStep` passes on the response as its value, so the `count` step reads the response of the `list` step. Check the size of a body before you decode it, because decoded JSON takes far more memory than its text.
+
+The 10 MB limit covers only steps that extend `HttpStepBase`. For a request that your method sends through `$context->http()`, set your own limit.
 
 For a step that several integrations reuse, extend `StepBase`. For a reusable step that checks 1 response, extend `HttpStepBase` and implement `evaluate()`.
 
