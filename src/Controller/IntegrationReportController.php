@@ -27,6 +27,7 @@ use Drupal\integration_report\Runner\CheckRunnerInterface;
 use Drupal\integration_report\ServerCall\ServerCallHandlerInterface;
 use Drupal\integration_report\Storage\ResultStoreInterface;
 use Drupal\integration_report\Storage\StoredResult;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -174,22 +175,30 @@ class IntegrationReportController extends ControllerBase {
    * Runs a check and returns the page that posts its result.
    *
    * Only checks that the report page frames are served: an integration or a
-   * check without access is denied.
+   * check without access is denied, and so is a page of another site that opens
+   * the URL.
    *
    * @param string $integration
    *   The integration plugin ID.
    * @param string $check
    *   The check ID.
+   * @param \Symfony\Component\HttpFoundation\Request $request
+   *   The request.
    *
    * @return \Symfony\Component\HttpFoundation\Response
    *   The response object.
    *
    * @throws \Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException
-   *   When the integration or the check has no access.
+   *   When the integration or the check has no access, or when another site
+   *   sent the request.
    * @throws \Symfony\Component\HttpKernel\Exception\NotFoundHttpException
    *   When the integration has no such check.
    */
-  public function runCheck(string $integration, string $check): Response {
+  public function runCheck(string $integration, string $check, Request $request): Response {
+    if ($this->isCrossSiteRequest($request)) {
+      throw new AccessDeniedHttpException();
+    }
+
     $plugin = $this->integrationManager->getIntegration($integration);
 
     if (!$plugin instanceof IntegrationInterface) {
@@ -214,6 +223,25 @@ class IntegrationReportController extends ControllerBase {
     }
 
     return new Response($this->buildCheckPage($plugin, $this->checkRunner->run($definition)), 200, static::NO_CACHE_HEADERS);
+  }
+
+  /**
+   * Returns whether a page of another site sent the request.
+   *
+   * A browser that sends no 'Sec-Fetch-Site' header, such as on a site without
+   * HTTPS, passes.
+   *
+   * @param \Symfony\Component\HttpFoundation\Request $request
+   *   The request.
+   */
+  protected function isCrossSiteRequest(Request $request): bool {
+    if (in_array($request->headers->get('Sec-Fetch-Site', 'none'), ['none', 'same-origin'], TRUE)) {
+      return FALSE;
+    }
+
+    // A check that redirects through another site, such as single sign-on,
+    // returns to its frame as a cross-site request.
+    return !in_array($request->headers->get('Sec-Fetch-Dest'), ['iframe', 'frame'], TRUE);
   }
 
   /**

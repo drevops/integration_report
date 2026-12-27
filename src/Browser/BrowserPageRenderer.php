@@ -6,6 +6,7 @@ namespace Drupal\integration_report\Browser;
 
 use Drupal\integration_report\Definition\BrowserDefinition;
 use Drupal\Component\Serialization\Json;
+use Drupal\Core\Messenger\MessengerInterface;
 use Drupal\Core\Render\AttachmentsResponseProcessorInterface;
 use Drupal\Core\Render\HtmlResponse;
 use Drupal\Core\Render\MainContent\MainContentRendererInterface;
@@ -13,6 +14,7 @@ use Drupal\Core\Render\RendererInterface;
 use Drupal\Core\Routing\RouteMatchInterface;
 use Drupal\Core\Session\AccountSwitcherInterface;
 use Drupal\Core\Session\AnonymousUserSession;
+use Drupal\Core\Session\MetadataBag;
 use Drupal\integration_report\Definition\CheckDefinition;
 use Drupal\integration_report\IntegrationInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -35,6 +37,10 @@ class BrowserPageRenderer implements BrowserPageRendererInterface {
    *   The renderer of full HTML pages.
    * @param \Drupal\Core\Render\AttachmentsResponseProcessorInterface $attachmentsProcessor
    *   The processor of HTML response attachments.
+   * @param \Drupal\Core\Messenger\MessengerInterface $messenger
+   *   The messenger, which holds the status messages of the viewer's session.
+   * @param \Drupal\Core\Session\MetadataBag $sessionMetadata
+   *   The session metadata, which holds the seed of the viewer's CSRF tokens.
    */
   public function __construct(
     protected AccountSwitcherInterface $accountSwitcher,
@@ -43,6 +49,8 @@ class BrowserPageRenderer implements BrowserPageRendererInterface {
     protected MainContentRendererInterface $htmlRenderer,
     #[Autowire(service: 'html_response.attachments_processor')]
     protected AttachmentsResponseProcessorInterface $attachmentsProcessor,
+    protected MessengerInterface $messenger,
+    protected MetadataBag $sessionMetadata,
   ) {}
 
   /**
@@ -72,7 +80,12 @@ class BrowserPageRenderer implements BrowserPageRendererInterface {
     ];
 
     // The page, its blocks and its drupalSettings render for an anonymous
-    // visitor, so nothing of the viewer's account reaches the frame.
+    // visitor, so nothing of the viewer's account reaches the frame. The
+    // session stays the viewer's, so its status messages and the seed of its
+    // CSRF tokens are put aside.
+    $messages = $this->messenger->deleteAll();
+    $token_seed = $this->sessionMetadata->getCsrfTokenSeed();
+    $this->sessionMetadata->setCsrfTokenSeed('');
     $this->accountSwitcher->switchTo(new AnonymousUserSession());
 
     try {
@@ -94,6 +107,13 @@ class BrowserPageRenderer implements BrowserPageRendererInterface {
     }
     finally {
       $this->accountSwitcher->switchBack();
+      $this->sessionMetadata->setCsrfTokenSeed((string) $token_seed);
+
+      foreach ($messages as $type => $type_messages) {
+        foreach ($type_messages as $message) {
+          $this->messenger->addMessage($message, $type, TRUE);
+        }
+      }
     }
   }
 
