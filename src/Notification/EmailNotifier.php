@@ -190,7 +190,9 @@ class EmailNotifier implements NotifierInterface {
     }
 
     $args['@step'] = $failed_step->stepLabel;
-    $message = $failed_step->plainMessage();
+    // The message can hold text from the service. Line breaks in it would add
+    // lines that look like entries of other checks.
+    $message = trim((string) preg_replace('/[\x00-\x1F\x7F\x{80}-\x{9F}\x{2028}\x{2029}]+/u', ' ', mb_scrub($failed_step->shortMessage())));
 
     if ($message === '') {
       return $this->t('@integration: @check. Failed step: @step.', $args, $options);

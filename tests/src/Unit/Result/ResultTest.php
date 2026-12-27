@@ -173,6 +173,22 @@ class ResultTest extends UnitTestCase {
   }
 
   /**
+   * Test that withoutValues() drops only the values of the step results.
+   */
+  public function testCheckResultWithoutValues(): void {
+    $result = new CheckResult('api', [
+      StepResult::pass('Fine.', 'large body')->forStep('a', 'A', 30),
+      StepResult::fail('Broken.')->forStep('b', 'B', 20),
+    ], 100, 'API');
+
+    $this->assertEquals(new CheckResult('api', [
+      StepResult::pass('Fine.')->forStep('a', 'A', 30),
+      StepResult::fail('Broken.')->forStep('b', 'B', 20),
+    ], 100, 'API'), $result->withoutValues());
+    $this->assertSame('large body', $result->stepResults[0]->value, 'withoutValues() leaves the original unchanged.');
+  }
+
+  /**
    * Test that IntegrationResult reports the worst check status.
    */
   public function testIntegrationResult(): void {
@@ -221,6 +237,36 @@ class ResultTest extends UnitTestCase {
       'string stays as is' => ['1 < 2 & <b>bold</b>', '1 < 2 & <b>bold</b>'],
       'markup loses tags' => [Markup::create('<em>Denied</em> &amp; logged'), 'Denied & logged'],
       'markup is trimmed' => [Markup::create(' <p>Text</p> '), 'Text'],
+    ];
+  }
+
+  /**
+   * Test that shortMessage() cuts a long message.
+   *
+   * @param string|\Drupal\Component\Render\MarkupInterface|null $message
+   *   The message.
+   * @param string $expected
+   *   The expected text.
+   */
+  #[DataProvider('dataProviderShortMessage')]
+  public function testShortMessage(string|MarkupInterface|null $message, string $expected): void {
+    $this->assertSame($expected, StepResult::fail($message)->shortMessage());
+  }
+
+  /**
+   * Data provider for testShortMessage().
+   *
+   * @return array<string, array{string|\Drupal\Component\Render\MarkupInterface|null, string}>
+   *   The message and the expected text.
+   */
+  public static function dataProviderShortMessage(): array {
+    $limit = StepResult::MAX_SHORT_MESSAGE_LENGTH;
+
+    return [
+      'none' => [NULL, ''],
+      'markup' => [Markup::create('<em>Denied</em> &amp; logged'), 'Denied & logged'],
+      'at the limit' => [str_repeat('é', $limit), str_repeat('é', $limit)],
+      'over the limit' => [str_repeat('é', $limit + 1), str_repeat('é', $limit - 1) . '…'],
     ];
   }
 

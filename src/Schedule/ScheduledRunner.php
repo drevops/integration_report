@@ -100,22 +100,10 @@ class ScheduledRunner implements ScheduledRunnerInterface {
    * {@inheritdoc}
    */
   public function run(): Report {
-    if (!$this->lock->acquire(static::LOCK_NAME, static::LOCK_TIMEOUT)) {
-      throw new RunInProgressException('Another run of the integration checks is in progress.');
-    }
+    $this->acquireLock();
 
     try {
-      $time = $this->time->getRequestTime();
-      $this->state->set(static::LAST_RUN_KEY, $time);
-
-      $report = $this->buildReport($time);
-      $changes = $this->storeResults($report);
-
-      if ($changes !== []) {
-        $this->notify(new Notification($report, $changes, $this->settings()->get('digest') === TRUE));
-      }
-
-      return $report;
+      return $this->runChecks();
     }
     finally {
       $this->lock->release(static::LOCK_NAME);
@@ -126,17 +114,29 @@ class ScheduledRunner implements ScheduledRunnerInterface {
    * {@inheritdoc}
    */
   public function runIfDue(): ?Report {
-    $next_run = $this->getNextRun();
-
-    if ($next_run === NULL || $this->time->getRequestTime() < $next_run) {
+    if (!$this->isDue()) {
       return NULL;
     }
 
     try {
-      return $this->run();
+      $this->acquireLock();
     }
     catch (RunInProgressException) {
       return NULL;
+    }
+
+    try {
+      // The state holds the values that this request loaded, and another
+      // request can finish a run before this one gets the lock.
+      $this->state->resetCache();
+
+      return $this->isDue() ? $this->runChecks() : NULL;
+    }
+    catch (RunInProgressException) {
+      return NULL;
+    }
+    finally {
+      $this->lock->release(static::LOCK_NAME);
     }
   }
 
@@ -196,6 +196,46 @@ class ScheduledRunner implements ScheduledRunnerInterface {
   }
 
   /**
+   * Returns whether the interval has passed since the last run.
+   *
+   * @phpstan-impure
+   */
+  protected function isDue(): bool {
+    $next_run = $this->getNextRun();
+
+    return $next_run !== NULL && $this->time->getRequestTime() >= $next_run;
+  }
+
+  /**
+   * Takes the lock of the runs, or extends it when this run holds it.
+   *
+   * @throws \Drupal\integration_report\Schedule\RunInProgressException
+   *   When another run holds the lock.
+   */
+  protected function acquireLock(): void {
+    if (!$this->lock->acquire(static::LOCK_NAME, static::LOCK_TIMEOUT)) {
+      throw new RunInProgressException('Another run of the integration checks is in progress.');
+    }
+  }
+
+  /**
+   * Runs the included checks, stores their results and notifies on changes.
+   *
+   * The caller holds the lock.
+   */
+  protected function runChecks(): Report {
+    $time = $this->time->getRequestTime();
+    $this->state->set(static::LAST_RUN_KEY, $time);
+
+    $report = $this->buildReport($time);
+    // A run that lost the lock during its last check has outdated results.
+    $this->acquireLock();
+    $this->storeResults($report);
+
+    return $report;
+  }
+
+  /**
    * Runs the included checks and returns their report.
    *
    * @param int $time
@@ -225,8 +265,9 @@ class ScheduledRunner implements ScheduledRunnerInterface {
           continue;
         }
 
-        $this->lock->acquire(static::LOCK_NAME, static::LOCK_TIMEOUT);
-        $check_results[] = $this->checkRunner->run($check, $http_client);
+        $this->acquireLock();
+        // The values are for later steps of the same check and can be large.
+        $check_results[] = $this->checkRunner->run($check, $http_client)->withoutValues();
       }
 
       if ($check_results !== []) {
@@ -238,16 +279,17 @@ class ScheduledRunner implements ScheduledRunnerInterface {
   }
 
   /**
-   * Stores the result of each check that ran and returns the changes.
+   * Stores the result of each check that ran and notifies on the changes.
+   *
+   * A result that can't be stored leaves the other results and their
+   * notification intact. The first exception is thrown again at the end.
    *
    * @param \Drupal\integration_report\Report\Report $report
    *   The report.
-   *
-   * @return list<\Drupal\integration_report\Notification\CheckChange>
-   *   The checks that started failing or recovered, in report order.
    */
-  protected function storeResults(Report $report): array {
+  protected function storeResults(Report $report): void {
     $changes = [];
+    $first_exception = NULL;
 
     foreach ($report->checks() as $reported) {
       if (!$reported->check->ran()) {
@@ -256,17 +298,30 @@ class ScheduledRunner implements ScheduledRunnerInterface {
 
       $integration_id = $reported->integration->integrationId;
       $check_id = $reported->check->checkId;
-      $previous = $this->resultStore->get($integration_id, $check_id);
-      $change = StatusChange::between($previous?->status, $reported->check->status());
 
-      $this->resultStore->set($integration_id, $check_id, StoredResult::fromCheckResult($reported->check, $report->time));
+      try {
+        $previous = $this->resultStore->get($integration_id, $check_id);
+        $change = StatusChange::between($previous?->status, $reported->check->status());
+        $this->resultStore->set($integration_id, $check_id, StoredResult::fromCheckResult($reported->check, $report->time));
+      }
+      catch (\Throwable $exception) {
+        Error::logException($this->logger, $exception);
+        $first_exception ??= $exception;
+        continue;
+      }
 
       if ($change instanceof StatusChange) {
         $changes[] = new CheckChange($reported->integration, $reported->check, $change);
       }
     }
 
-    return $changes;
+    if ($changes !== []) {
+      $this->notify(new Notification($report, $changes, $this->settings()->get('digest') === TRUE));
+    }
+
+    if ($first_exception instanceof \Throwable) {
+      throw $first_exception;
+    }
   }
 
   /**
