@@ -11,8 +11,10 @@ use Drupal\integration_report\Definition\CheckDefinition;
 use Drupal\integration_report\IntegrationPluginManagerInterface;
 use Drupal\integration_report\Report\Report;
 use Drupal\integration_report\Report\ReportedCheck;
+use Drupal\integration_report\Result\CheckResult;
 use Drupal\integration_report\Result\ResultStatus;
 use Drupal\integration_report\Result\StepResult;
+use Drupal\integration_report\Runner\CheckRunnerInterface;
 use Drupal\integration_report\Schedule\CheckSchedule;
 use Drupal\integration_report\Schedule\RunInProgressException;
 use Drupal\integration_report\Schedule\ScheduledRunner;
@@ -308,6 +310,102 @@ class ScheduledRunnerTest extends KernelTestBase {
 
     $this->assertSame([], $this->store()->getAll());
     $this->assertNull($this->runner()->runIfDue(), 'runIfDue() returns NULL while locked.');
+  }
+
+  /**
+   * Test that a run that loses its lock stores and sends nothing.
+   *
+   * @param int $acquired
+   *   How many times the run gets the lock before another run holds it.
+   */
+  #[DataProvider('dataProviderLockLost')]
+  public function testLockLost(int $acquired): void {
+    $calls = 0;
+    $lock = $this->createMock(LockBackendInterface::class);
+    $lock->method('acquire')->willReturnCallback(static function () use (&$calls, $acquired): bool {
+      return ++$calls <= $acquired;
+    });
+    $this->config('integration_report.settings')->set('interval', 60)->save();
+    $this->container->set('lock', $lock);
+
+    $this->assertNull($this->runner()->runIfDue());
+    $this->assertSame($acquired + 1, $calls);
+    $this->assertSame([], $this->store()->getAll());
+    $this->assertSame([], $this->notifications());
+  }
+
+  /**
+   * Data provider for testLockLost().
+   *
+   * @return array<string, array{int}>
+   *   How many times the run gets the lock.
+   */
+  public static function dataProviderLockLost(): array {
+    return [
+      'before the second check' => [2],
+      'during the last check' => [3],
+    ];
+  }
+
+  /**
+   * Test that a run finished by another request is not repeated.
+   */
+  public function testRunIfDueAfterOtherRun(): void {
+    $this->config('integration_report.settings')->set('interval', 3600)->save();
+    $request_time = $this->container->get('datetime.time')->getRequestTime();
+    $this->assertNull($this->container->get('state')->get(ScheduledRunner::LAST_RUN_KEY));
+
+    // Another request writes to the storage, not to the state of this request.
+    $this->container->get('keyvalue')->get('state')->set(ScheduledRunner::LAST_RUN_KEY, $request_time);
+    $this->assertNull($this->container->get('state')->get(ScheduledRunner::LAST_RUN_KEY));
+
+    $this->assertNull($this->runner()->runIfDue());
+    $this->assertSame([], $this->store()->getAll());
+  }
+
+  /**
+   * Test that a result that can't be stored leaves the others intact.
+   */
+  public function testFailingStore(): void {
+    $this->setPayload(['success' => FALSE]);
+    $stored = [];
+    $store = $this->createMock(ResultStoreInterface::class);
+    $store->method('set')->willReturnCallback(static function (string $integration_id) use (&$stored): void {
+      if ($integration_id === 'integration_report_test_bystander') {
+        throw new \RuntimeException('The value is too large.');
+      }
+
+      $stored[] = $integration_id;
+    });
+    $this->container->set('integration_report.result_store', $store);
+
+    try {
+      $this->runner()->run();
+      $this->fail('The run did not throw.');
+    }
+    catch (\RuntimeException $exception) {
+      $this->assertSame('The value is too large.', $exception->getMessage());
+    }
+
+    $this->assertSame(['integration_report_test_payload'], $stored);
+    $this->assertSame([['integration_report_test_payload/payload:failed']], $this->notifications());
+  }
+
+  /**
+   * Test that the report of a run holds no step values.
+   */
+  public function testReportHoldsNoValues(): void {
+    $runner = $this->createMock(CheckRunnerInterface::class);
+    $runner->method('run')->willReturnCallback(static fn(CheckDefinition $check): CheckResult => new CheckResult($check->id, [StepResult::pass('Fine.', 'large body')->forStep('a', 'A', 1)], 100));
+    $this->container->set('integration_report.check_runner', $runner);
+
+    $checks = $this->runner()->run()->checks();
+
+    $this->assertCount(2, $checks);
+
+    foreach ($checks as $reported) {
+      $this->assertNull($reported->check->stepResults[0]->value);
+    }
   }
 
   /**

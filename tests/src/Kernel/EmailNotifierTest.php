@@ -144,6 +144,40 @@ class EmailNotifierTest extends KernelTestBase {
   }
 
   /**
+   * Test that a message stays on the line of its check and has a size limit.
+   *
+   * @param string $message
+   *   The step message.
+   * @param string $expected
+   *   The expected text of the check in the body.
+   */
+  #[DataProvider('dataProviderMessageLine')]
+  public function testMessageLine(string $message, string $expected): void {
+    $integration = $this->integration('vendor', 'Vendor', [$this->failingCheck('api', 'API', 'Token', $message)]);
+
+    $this->notifier()->notify(new Notification(new Report(1000, [$integration]), [new CheckChange($integration, $integration->checkResults[0], StatusChange::Failed)]));
+
+    $params = $this->getMails()[0]['params'];
+    $this->assertStringContainsString('<li>Vendor: API. Failed step: Token. ' . $expected . '</li>', (string) $params['body'][1]);
+  }
+
+  /**
+   * Data provider for testMessageLine().
+   *
+   * @return array<string, array{string, string}>
+   *   The step message and the expected text.
+   */
+  public static function dataProviderMessageLine(): array {
+    return [
+      'line breaks' => ["Denied\r\n\r\n* Stripe: Payments API\n", 'Denied * Stripe: Payments API'],
+      'Unicode line breaks' => ["Denied\u{85}one\u{2028}two\u{2029}three", 'Denied one two three'],
+      'control characters' => ["Denied\x07\e[31m", 'Denied [31m'],
+      'invalid UTF-8' => ["Denied \xB1", 'Denied ?'],
+      'long' => [str_repeat('a', 5000), str_repeat('a', 999) . '…'],
+    ];
+  }
+
+  /**
    * Test that the digest lists the failing checks that did not change.
    */
   public function testDigest(): void {

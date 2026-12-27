@@ -63,6 +63,10 @@ class ResultStoreTest extends UnitTestCase {
         new CheckResult('api', [StepResult::fail(Markup::create('<em>Denied</em> &amp; logged'))->forStep('b', 'Key accepted', 7)], 100),
         new StoredResult(ResultStatus::Fail, 1000, 7, 'Key accepted', 'Denied & logged'),
       ],
+      'fail with a long message' => [
+        new CheckResult('api', [StepResult::fail(str_repeat('a', 5000))->forStep('b', 'Key accepted', 7)], 100),
+        new StoredResult(ResultStatus::Fail, 1000, 7, 'Key accepted', str_repeat('a', 999) . '…'),
+      ],
       'fail without a message' => [
         new CheckResult('api', [StepResult::fail()->forStep('b', 'Key accepted', 7)], 100),
         new StoredResult(ResultStatus::Fail, 1000, 7, 'Key accepted'),

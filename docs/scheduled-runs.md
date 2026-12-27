@@ -7,13 +7,13 @@ The report page runs the checks only while someone has it open. A scheduled run 
 Scheduled runs are off until you set an interval. After that, each cron run checks whether the interval has passed since the last run, and starts a run when it has. Each scheduled run does the following:
 
 - Runs the server steps of every included check whose integration and check have access. Browser checks need a browser, so the run lists them as **Not run**. The run leaves out [live-only checks](concepts.md#choose-when-a-check-runs).
-- Holds a lock, so 2 runs can't overlap.
-- Stores the last result of each check with its time.
+- Holds a lock for up to 15 minutes and renews it before each check, so 2 runs overlap only when 1 check takes longer than that. The run that loses its lock to another run stops and stores nothing.
+- Stores the last result of each check with its time. The stored message holds at most 1,000 characters.
 - Compares each new result with the stored one, and sends a notification when a check starts failing or recovers. A slow check counts as passing.
 
 A check that stays failing sends nothing more, so a long outage sends 2 emails: 1 when it starts and 1 when it ends. A check that fails on its first run counts as starting to fail.
 
-Each request that a step sends through `$context->http()` stops at the step time limit, so a slow service can't stall cron. The limit applies to HTTP requests only. A step's own PHP code and an HTTP client that the integration injects run without it.
+Each request that a step sends through `$context->http()` stops at the step time limit, so a slow service can't stall cron. Each redirect that a step follows gets the full limit again. The limit applies to HTTP requests only. A step's own PHP code and an HTTP client that the integration injects run without it.
 
 ## Change the settings
 

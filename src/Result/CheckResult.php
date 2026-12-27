@@ -71,6 +71,13 @@ final readonly class CheckResult {
   }
 
   /**
+   * Returns a copy whose step results hold no values for later steps.
+   */
+  public function withoutValues(): self {
+    return new self($this->checkId, array_map(static fn(StepResult $step_result): StepResult => $step_result->withoutValue(), $this->stepResults), $this->slowAfter, $this->label);
+  }
+
+  /**
    * Returns the time all steps took together, in milliseconds.
    */
   public function time(): int {

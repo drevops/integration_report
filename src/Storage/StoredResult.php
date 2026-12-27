@@ -28,7 +28,8 @@ final readonly class StoredResult {
    * @param string $failedStep
    *   The label of the step that failed, or an empty string.
    * @param string $message
-   *   The message of the step that failed, as plain text, or an empty string.
+   *   The message of the step that failed, as plain text cut to
+   *   StepResult::MAX_SHORT_MESSAGE_LENGTH, or an empty string.
    */
   public function __construct(
     public ResultStatus $status,
@@ -53,7 +54,7 @@ final readonly class StoredResult {
       return new self($result->status(), $time, $result->time());
     }
 
-    return new self($result->status(), $time, $result->time(), (string) $failed_step->stepLabel, $failed_step->plainMessage());
+    return new self($result->status(), $time, $result->time(), (string) $failed_step->stepLabel, $failed_step->shortMessage());
   }
 
   /**

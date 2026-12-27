@@ -6,6 +6,7 @@ namespace Drupal\integration_report\Result;
 
 use Drupal\Component\Render\MarkupInterface;
 use Drupal\Component\Render\PlainTextOutput;
+use Drupal\Component\Utility\Unicode;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 
 /**
@@ -15,6 +16,11 @@ use Drupal\Core\StringTranslation\TranslatableMarkup;
  * adds the step ID, the step label and the time taken.
  */
 final readonly class StepResult {
+
+  /**
+   * The longest message that shortMessage() returns, in characters.
+   */
+  const int MAX_SHORT_MESSAGE_LENGTH = 1000;
 
   /**
    * Constructs a StepResult.
@@ -89,6 +95,13 @@ final readonly class StepResult {
   }
 
   /**
+   * Returns a copy without the value for later steps.
+   */
+  public function withoutValue(): self {
+    return new self($this->status, $this->message, NULL, $this->time, $this->stepId, $this->stepLabel);
+  }
+
+  /**
    * Returns whether the step passed.
    */
   public function passed(): bool {
@@ -107,6 +120,15 @@ final readonly class StepResult {
     }
 
     return $this->message ?? '';
+  }
+
+  /**
+   * Returns the plain text of the message, cut to a fixed length.
+   *
+   * A message can hold text of any length from the service that the step calls.
+   */
+  public function shortMessage(): string {
+    return Unicode::truncate($this->plainMessage(), self::MAX_SHORT_MESSAGE_LENGTH, FALSE, TRUE);
   }
 
 }
