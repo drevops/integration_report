@@ -44,14 +44,24 @@ class HttpStatusStep extends HttpStepBase {
     $status = $response->getStatusCode();
 
     if ($status === $this->expectedStatus) {
-      return StepResult::pass($this->t('@url answered with HTTP @status.', ['@url' => $this->url, '@status' => $status]), $response);
+      return StepResult::pass($this->t('@url answered with HTTP @status.', [
+        '@url' => $this->displayUrl(),
+        '@status' => $status,
+      ]), $response);
     }
 
     return StepResult::fail($this->t('@url answered with HTTP @status instead of @expected.', [
-      '@url' => $this->url,
+      '@url' => $this->displayUrl(),
       '@status' => $status,
       '@expected' => $this->expectedStatus,
     ]));
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  protected function evaluateOversized(ResponseInterface $response): StepResult {
+    return $this->evaluate($response);
   }
 
 }
