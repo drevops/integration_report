@@ -199,12 +199,13 @@ A step's message can hold text from the service it checks, such as an error from
 
 - **Step messages**: the check page renders the step results as an item list, which escapes plain-string messages. The report page accepts the result only from its own origin. Before it inserts the messages, it keeps only list, text and link tags. On those tags, it keeps only the `href`, `title` and `class` attributes. It drops `script`, `style`, `iframe`, `object`, `embed` and form elements with their content, and removes the `href` of a link with a `data:`, `javascript:` or `vbscript:` URL.
 - **Names, labels and time**: inserted as plain text.
+- **URLs in the messages of the shipped HTTP steps**: shown without user info, and with `***` for each query string value. The path shows as it is, so send a secret in a header with a step of your own.
 - **Exceptions from steps**: logged with their full text. The page shows a generic failure message, because exception text can hold credentials or response data.
 - **Render array from `build()`**: rendered by Drupal, which filters a plain-string `#markup` with `Xss::filterAdmin()`. The filter removes `script`, `style` and `iframe` elements, `on*` and `style` attributes and `javascript:` URLs. The filter keeps tags such as `img` and `a`, so put text from the service you check in `#plain_text`, or escape it with `Html::escape()`. Drupal outputs a `Markup` object as it is, so wrap only your own markup in `Markup::create()`. To run a script, use a browser check.
 - **Browser check scripts**: run in a sandboxed frame, and their step messages show as plain text. [What the script can reach](docs/browser-checks.md#what-the-script-can-reach) covers the sandbox, the session cookie and server calls.
-- **Notification emails and stored results**: hold step messages as plain text, with the tags removed from markup. A notification shows each recipient which checks fail and why, so list only people who may see the report page.
+- **Notification emails and stored results**: hold step messages as plain text, with the tags removed from markup and at most 1,000 characters for each message. A notification shows each recipient which checks fail and why, so list only people who may see the report page.
 - **Report link in notification emails**: takes its host from the request that runs cron. Set `trusted_host_patterns` in `settings.php`, or run cron with `drush --uri=https://example.com cron`, so a forged `Host` header can't change the link.
-- **Drush output**: `drush integration-report:run` prints step messages as plain text and replaces control characters with spaces, so text from a service can't rewrite your terminal.
+- **Drush output**: `drush integration-report:run` prints step messages as plain text and replaces control characters with spaces. It adds a space after the `<` of a tag, so text from a service can't rewrite your terminal.
 
 </details>
 
