@@ -13,7 +13,9 @@ use Drupal\integration_report\Result\StepResult;
 use Drupal\integration_report\Schedule\RunInProgressException;
 use Drupal\integration_report\Schedule\ScheduledRunnerInterface;
 use Drupal\Tests\UnitTestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
+use Symfony\Component\Console\Formatter\OutputFormatter;
 
 /**
  * Tests for the Drush commands.
@@ -57,6 +59,42 @@ class IntegrationReportCommandsTest extends UnitTestCase {
       ['integration' => 'SSO', 'check' => 'Token', 'status' => 'Fail', 'time' => 2, 'message' => 'Token issued'],
       ['integration' => 'SSO', 'check' => 'Esc tab', 'status' => 'Fail', 'time' => 1, 'message' => 'Step : Red  [31mFAIL [0m  Pass  2J'],
     ], $rows);
+  }
+
+  /**
+   * Test that the console prints the text of a service without styling it.
+   *
+   * @param string $message
+   *   The step message.
+   * @param string $expected
+   *   The text that the console prints.
+   */
+  #[DataProvider('dataProviderConsoleTags')]
+  public function testConsoleTags(string $message, string $expected): void {
+    $report = new Report(1000, [new IntegrationResult('sso', [new CheckResult('login', [StepResult::fail($message)->forStep('a', 'Page', 5)], 100, 'Login')], 'SSO')]);
+    $runner = $this->createMock(ScheduledRunnerInterface::class);
+    $runner->method('run')->willReturn($report);
+
+    $rows = (new IntegrationReportCommands($runner))->run()->getArrayCopy();
+
+    $this->assertSame($expected, $rows[0]['message']);
+    $this->assertSame($expected, (new OutputFormatter(TRUE))->format($rows[0]['message']));
+  }
+
+  /**
+   * Data provider for testConsoleTags().
+   *
+   * @return array<string, array{string, string}>
+   *   The step message and the printed text.
+   */
+  public static function dataProviderConsoleTags(): array {
+    return [
+      'link' => ['<href=https://example.com>Docs</>', 'Page: < href=https://example.com>Docs< />'],
+      'style' => ['<ERROR>Down</ERROR>', 'Page: < ERROR>Down< /ERROR>'],
+      'unknown color' => ['<fg=nosuch>Down', 'Page: < fg=nosuch>Down'],
+      'tag split by a control character' => ["<\x07info>Down", 'Page: < info>Down'],
+      'comparison' => ['1 < 2 and 3 <4', 'Page: 1 < 2 and 3 <4'],
+    ];
   }
 
   /**

@@ -106,16 +106,18 @@ final class IntegrationReportCommands extends DrushCommands {
   }
 
   /**
-   * Replaces control characters with spaces.
+   * Returns text that the terminal prints as it is.
    *
-   * A step message can hold text from the service it checks, and escape
-   * sequences in it would restyle or rewrite the terminal output.
+   * A step message can hold text from the service it checks. Control characters
+   * become spaces, because escape sequences would restyle or rewrite the
+   * terminal output. A space after '<' keeps Symfony Console from reading a
+   * style tag. Its own escape character would make the JSON output invalid.
    *
    * @param string $text
    *   The text.
    */
   protected function toTerminalText(string $text): string {
-    return (string) preg_replace('/[\x00-\x1F\x7F\x{80}-\x{9F}]/u', ' ', $text);
+    return (string) preg_replace(['/[\x00-\x1F\x7F\x{80}-\x{9F}]/u', '/<(?=[a-z\/])/i'], [' ', '< '], $text);
   }
 
 }

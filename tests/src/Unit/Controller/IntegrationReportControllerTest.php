@@ -37,6 +37,7 @@ use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 use Psr\Log\LogLevel;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
@@ -111,7 +112,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
     });
 
     $controller = new IntegrationReportController($this->createManager(['stripe' => $integration]), $runner, $renderer, $this->createCsrfToken(), $this->createResultStore(), $this->createDateFormatter());
-    $response = $controller->runCheck('stripe', 'api');
+    $response = $controller->runCheck('stripe', 'api', Request::create('/'));
     $content = (string) $response->getContent();
 
     $this->assertSame(200, $response->getStatusCode());
@@ -146,7 +147,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
     $runner->method('run')->willReturn(new CheckResult('api', $step_results, $slow_after));
 
     $controller = new IntegrationReportController($this->createManager(['stripe' => $integration]), $runner, $this->createMock(RendererInterface::class), $this->createCsrfToken(), $this->createResultStore(), $this->createDateFormatter());
-    $payload = $this->extractPayload((string) $controller->runCheck('stripe', 'api')->getContent());
+    $payload = $this->extractPayload((string) $controller->runCheck('stripe', 'api', Request::create('/'))->getContent());
 
     $this->assertSame($expected, $payload['status']);
   }
@@ -191,7 +192,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
     });
 
     $controller = new IntegrationReportController($this->createManager(['stripe' => $integration]), $runner, $renderer, $this->createCsrfToken(), $this->createResultStore(), $this->createDateFormatter());
-    $controller->runCheck('stripe', 'api');
+    $controller->runCheck('stripe', 'api', Request::create('/'));
 
     $this->assertCount(1, $items);
     $this->assertSame($expected, (string) $items[0]['#markup']);
@@ -229,7 +230,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
     $renderer->method('renderInIsolation')->willReturn(Markup::create('</script><script>window.xss=1</script>'));
 
     $controller = new IntegrationReportController($this->createManager(['stripe' => $integration]), $runner, $renderer, $this->createCsrfToken(), $this->createResultStore(), $this->createDateFormatter());
-    $content = (string) $controller->runCheck('stripe', 'api')->getContent();
+    $content = (string) $controller->runCheck('stripe', 'api', Request::create('/'))->getContent();
 
     $this->assertSame(1, substr_count($content, '</script>'));
     $this->assertSame('</script><script>window.xss=1</script>', $this->extractPayload($content)['message']);
@@ -248,7 +249,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
     $runner->expects($this->never())->method('run');
 
     $controller = new IntegrationReportController($this->createManager([]), $runner, $this->createMock(RendererInterface::class), $this->createCsrfToken(), $this->createResultStore(), $this->createDateFormatter());
-    $response = $controller->runCheck($integration_id, 'api');
+    $response = $controller->runCheck($integration_id, 'api', Request::create('/'));
 
     $this->assertSame(400, $response->getStatusCode());
     $this->assertStringContainsString('no-cache', (string) $response->headers->get('Cache-Control'));
@@ -286,7 +287,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
     $controller = new IntegrationReportController($this->createManager(['stripe' => $integration]), $runner, $this->createMock(RendererInterface::class), $this->createCsrfToken(), $this->createResultStore(), $this->createDateFormatter());
 
     $this->expectException(AccessDeniedHttpException::class);
-    $controller->runCheck('stripe', 'api');
+    $controller->runCheck('stripe', 'api', Request::create('/'));
   }
 
   /**
@@ -304,6 +305,50 @@ class IntegrationReportControllerTest extends UnitTestCase {
   }
 
   /**
+   * Test that runCheck runs nothing when a page of another site opens it.
+   *
+   * @param array<string, string> $headers
+   *   The Fetch Metadata headers of the request.
+   * @param bool $allowed
+   *   Whether the check runs.
+   */
+  #[DataProvider('dataProviderRunCheckCrossSite')]
+  public function testRunCheckCrossSite(array $headers, bool $allowed): void {
+    $integration = $this->createIntegration('stripe', ['checks' => [$this->createCheck('api')]]);
+    $runner = $this->createMock(CheckRunnerInterface::class);
+    $runner->expects($allowed ? $this->once() : $this->never())->method('run')->willReturn(new CheckResult('api', [], CheckDefinition::DEFAULT_SLOW_AFTER));
+    $request = Request::create('/');
+    $request->headers->add($headers);
+
+    $controller = new IntegrationReportController($this->createManager(['stripe' => $integration]), $runner, $this->createMock(RendererInterface::class), $this->createCsrfToken(), $this->createResultStore(), $this->createDateFormatter());
+
+    if (!$allowed) {
+      $this->expectException(AccessDeniedHttpException::class);
+    }
+
+    $this->assertSame(200, $controller->runCheck('stripe', 'api', $request)->getStatusCode());
+  }
+
+  /**
+   * Data provider for testRunCheckCrossSite().
+   *
+   * @return array<string, array{array<string, string>, bool}>
+   *   The headers and whether the check runs.
+   */
+  public static function dataProviderRunCheckCrossSite(): array {
+    return [
+      'no headers' => [[], TRUE],
+      'frame of the report page' => [['Sec-Fetch-Site' => 'same-origin', 'Sec-Fetch-Dest' => 'iframe'], TRUE],
+      'opened from the address bar' => [['Sec-Fetch-Site' => 'none', 'Sec-Fetch-Dest' => 'document'], TRUE],
+      'frame returns from single sign-on' => [['Sec-Fetch-Site' => 'cross-site', 'Sec-Fetch-Dest' => 'iframe'], TRUE],
+      'window of another site' => [['Sec-Fetch-Site' => 'cross-site', 'Sec-Fetch-Dest' => 'document'], FALSE],
+      'window of another subdomain' => [['Sec-Fetch-Site' => 'same-site', 'Sec-Fetch-Dest' => 'document'], FALSE],
+      'image of another site' => [['Sec-Fetch-Site' => 'cross-site', 'Sec-Fetch-Dest' => 'image'], FALSE],
+      'no destination' => [['Sec-Fetch-Site' => 'cross-site'], FALSE],
+    ];
+  }
+
+  /**
    * Test that runCheck returns 404 for an unknown check.
    */
   public function testRunCheckUnknownCheck(): void {
@@ -314,7 +359,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
     $controller = new IntegrationReportController($this->createManager(['stripe' => $integration]), $runner, $this->createMock(RendererInterface::class), $this->createCsrfToken(), $this->createResultStore(), $this->createDateFormatter());
 
     $this->expectException(NotFoundHttpException::class);
-    $controller->runCheck('stripe', 'missing');
+    $controller->runCheck('stripe', 'missing', Request::create('/'));
   }
 
   /**
@@ -591,7 +636,7 @@ class IntegrationReportControllerTest extends UnitTestCase {
     $controller = new IntegrationReportController($this->createManager(['stripe' => $integration]), $runner, $this->createMock(RendererInterface::class), $this->createCsrfToken(), $this->createResultStore(), $this->createDateFormatter());
 
     $this->expectException(NotFoundHttpException::class);
-    $controller->runCheck('stripe', 'checkout');
+    $controller->runCheck('stripe', 'checkout', Request::create('/'));
   }
 
   /**
