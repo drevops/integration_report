@@ -113,11 +113,14 @@ final class IntegrationReportCommands extends DrushCommands {
    * terminal output. A space after '<' keeps Symfony Console from reading a
    * style tag. Its own escape character would make the JSON output invalid.
    *
+   * A pattern with the 'u' modifier fails on invalid UTF-8, so a substitute
+   * character replaces each invalid byte first.
+   *
    * @param string $text
    *   The text.
    */
   protected function toTerminalText(string $text): string {
-    return (string) preg_replace(['/[\x00-\x1F\x7F\x{80}-\x{9F}]/u', '/<(?=[a-z\/])/i'], [' ', '< '], $text);
+    return (string) preg_replace(['/[\x00-\x1F\x7F\x{80}-\x{9F}]/u', '/<(?=[a-z\/])/i'], [' ', '< '], mb_scrub($text));
   }
 
 }

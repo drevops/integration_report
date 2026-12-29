@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\integration_report\Unit\Drush;
 
+use Drupal\Component\Render\MarkupInterface;
 use Drupal\Core\Render\Markup;
 use Drupal\integration_report\Drush\Commands\IntegrationReportCommands;
 use Drupal\integration_report\Report\Report;
@@ -94,6 +95,51 @@ class IntegrationReportCommandsTest extends UnitTestCase {
       'unknown color' => ['<fg=nosuch>Down', 'Page: < fg=nosuch>Down'],
       'tag split by a control character' => ["<\x07info>Down", 'Page: < info>Down'],
       'comparison' => ['1 < 2 and 3 <4', 'Page: 1 < 2 and 3 <4'],
+    ];
+  }
+
+  /**
+   * Test that labels and messages with invalid UTF-8 keep the rest of the text.
+   *
+   * @param string $integration_label
+   *   The integration label.
+   * @param string $check_label
+   *   The check label.
+   * @param string $step_label
+   *   The step label.
+   * @param string|\Drupal\Component\Render\MarkupInterface $message
+   *   The step message.
+   * @param array{integration: string, check: string, message: string} $expected
+   *   The printed text of each column.
+   */
+  #[DataProvider('dataProviderInvalidUtf8')]
+  public function testInvalidUtf8(string $integration_label, string $check_label, string $step_label, string|MarkupInterface $message, array $expected): void {
+    $check = new CheckResult('login', [StepResult::fail($message)->forStep('a', $step_label, 5)], 100, $check_label);
+    $runner = $this->createMock(ScheduledRunnerInterface::class);
+    $runner->method('run')->willReturn(new Report(1000, [new IntegrationResult('sso', [$check], $integration_label)]));
+
+    $rows = (new IntegrationReportCommands($runner))->run()->getArrayCopy();
+
+    $this->assertSame($expected, ['integration' => $rows[0]['integration'], 'check' => $rows[0]['check'], 'message' => $rows[0]['message']]);
+  }
+
+  /**
+   * Data provider for testInvalidUtf8().
+   *
+   * @return array<string, array{string, string, string, string|\Drupal\Component\Render\MarkupInterface, array{integration: string, check: string, message: string}}>
+   *   The integration label, check label, step label, step message and the
+   *   printed text of each column.
+   */
+  public static function dataProviderInvalidUtf8(): array {
+    return [
+      'integration label' => ["Caf\xE9 SSO", 'Login', 'Page', 'Down', ['integration' => 'Caf? SSO', 'check' => 'Login', 'message' => 'Page: Down']],
+      'check label' => ['SSO', "Log\xFFin", 'Page', 'Down', ['integration' => 'SSO', 'check' => 'Log?in', 'message' => 'Page: Down']],
+      'step label' => ['SSO', 'Login', "Pag\xE9 1", 'Down', ['integration' => 'SSO', 'check' => 'Login', 'message' => 'Pag? 1: Down']],
+      'message' => ['SSO', 'Login', 'Page', "Expected 200\xFF, got 500", ['integration' => 'SSO', 'check' => 'Login', 'message' => 'Page: Expected 200?, got 500']],
+      'markup message' => ['SSO', 'Login', 'Page', Markup::create("<em>HTTP\xFF 500</em>"), ['integration' => 'SSO', 'check' => 'Login', 'message' => 'Page: HTTP? 500']],
+      'several invalid bytes' => ['SSO', 'Login', 'Page', "\xFF\xFEDown\xFF", ['integration' => 'SSO', 'check' => 'Login', 'message' => 'Page: ??Down?']],
+      'control character and tag' => ['SSO', 'Login', 'Page', "\xFF\e[31m<info>Down", ['integration' => 'SSO', 'check' => 'Login', 'message' => 'Page: ? [31m< info>Down']],
+      'valid multibyte text' => ["Caf\u{E9}", "\u{65E5}\u{672C}", 'Page', "Down \u{1F600}", ['integration' => "Caf\u{E9}", 'check' => "\u{65E5}\u{672C}", 'message' => "Page: Down \u{1F600}"]],
     ];
   }
 
