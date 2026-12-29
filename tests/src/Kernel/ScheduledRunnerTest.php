@@ -229,6 +229,7 @@ class ScheduledRunnerTest extends KernelTestBase {
     $this->setPayload(['success' => FALSE]);
     $this->runner()->run();
     $this->assertSame([['integration_report_test_payload/payload:failed']], $this->notifications());
+    $this->assertStringNotContainsString('Still failing', $this->getMails()[0]['body'], 'The digest leaves out a check whose result was not stored.');
     $this->assertCount(1, $this->getMails());
 
     // The check keeps failing, so nothing goes out.
@@ -369,6 +370,7 @@ class ScheduledRunnerTest extends KernelTestBase {
   public function testFailingStore(): void {
     $this->setPayload(['success' => FALSE]);
     $stored = [];
+    $this->config('integration_report.settings')->set('digest', TRUE)->save();
     $store = $this->createMock(ResultStoreInterface::class);
     $store->method('set')->willReturnCallback(static function (string $integration_id) use (&$stored): void {
       if ($integration_id === 'integration_report_test_bystander') {
@@ -389,6 +391,7 @@ class ScheduledRunnerTest extends KernelTestBase {
 
     $this->assertSame(['integration_report_test_payload'], $stored);
     $this->assertSame([['integration_report_test_payload/payload:failed']], $this->notifications());
+    $this->assertStringNotContainsString('Still failing', $this->getMails()[0]['body'], 'The digest leaves out a check whose result was not stored.');
   }
 
   /**

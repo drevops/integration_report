@@ -122,6 +122,7 @@ class StepTest extends UnitTestCase {
     $this->assertSame('HEAD', $this->history[0]['request']->getMethod());
     $this->assertSame('https://api.example.com/health', (string) $this->history[0]['request']->getUri());
     $this->assertFalse($this->history[0]['options']['http_errors']);
+    $this->assertFalse($this->history[0]['options']['stream'], 'The step overrides a client that streams responses.');
   }
 
   /**
@@ -265,6 +266,11 @@ class StepTest extends UnitTestCase {
     $this->assertTrue($stream->isExceeded());
     $this->assertSame(0, $stream->write('a'), 'The stream takes nothing after the limit.');
     $this->assertSame('two', (string) $stream);
+
+    $stream->reset();
+    $this->assertFalse($stream->isExceeded());
+    $this->assertSame(2, $stream->write('ok'), 'The stream takes the next response after an oversized one.');
+    $this->assertSame('ok', (string) $stream);
   }
 
   /**
@@ -310,6 +316,8 @@ class StepTest extends UnitTestCase {
       'value without a name' => ['https://api.example.com/v1?secret', 'https://api.example.com/v1?***'],
       'question mark in a value' => ['https://api.example.com/v1?key=a?secret=b', 'https://api.example.com/v1?key=***'],
       'user info' => ['https://user:secret@api.example.com/v1', 'https://api.example.com/v1'],
+      'user info without a scheme' => ['//user:secret@api.example.com/v1', '//api.example.com/v1'],
+      'at sign in the path without a scheme' => ['//api.example.com/@team', '//api.example.com/@team'],
       'at sign in the path' => ['https://api.example.com/@team', 'https://api.example.com/@team'],
     ];
   }
@@ -324,7 +332,7 @@ class StepTest extends UnitTestCase {
     $stack = HandlerStack::create(new MockHandler($queue));
     $stack->push(Middleware::history($this->history));
 
-    return new StepContext(new Client(['handler' => $stack]));
+    return new StepContext(new Client(['handler' => $stack, 'stream' => TRUE]));
   }
 
 }

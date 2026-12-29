@@ -55,6 +55,8 @@ abstract class HttpStepBase extends StepBase {
     $options = [
       'http_errors' => FALSE,
       'sink' => $body,
+      // A streamed response bypasses the sink.
+      'stream' => FALSE,
       // Every response of a redirect chain is written to the same sink.
       'on_headers' => static function (ResponseInterface $response) use ($body, &$last_response): void {
         $body->reset();
@@ -104,7 +106,7 @@ abstract class HttpStepBase extends StepBase {
    * The user info is removed, and each value of the query string is replaced.
    */
   protected function displayUrl(): string {
-    $url = (string) preg_replace('~^([a-z][a-z0-9+.-]*://)[^/?#]*@~i', '$1', $this->url);
+    $url = (string) preg_replace('~^((?:[a-z][a-z0-9+.-]*:)?//)[^/?#]*@~i', '$1', $this->url);
 
     return (string) preg_replace_callback('~\?([^#]+)~', static function (array $matches): string {
       $parameters = array_map(static fn(string $parameter): string => str_contains($parameter, '=') ? strstr($parameter, '=', TRUE) . '=***' : '***', explode('&', $matches[1]));

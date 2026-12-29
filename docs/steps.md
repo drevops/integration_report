@@ -38,7 +38,7 @@ protected function checkOrderCount(StepContext $context): StepResult {
 
   $orders = json_decode((string) $body, TRUE);
 
-  return $orders === [] ? StepResult::fail($this->t('The order list is empty.')) : StepResult::pass($this->t('@count orders.', ['@count' => count($orders)]));
+  return !is_array($orders) || $orders === [] ? StepResult::fail($this->t('The order list is empty or not valid.')) : StepResult::pass($this->t('@count orders.', ['@count' => count($orders)]));
 }
 ```
 
