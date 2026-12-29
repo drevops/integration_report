@@ -6,8 +6,6 @@ namespace Drupal\integration_report\Report;
 
 /**
  * The results of 1 run over the integrations and their checks.
- *
- * The notification email and the Drush command both show a report.
  */
 final readonly class Report {
 

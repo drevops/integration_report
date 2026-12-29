@@ -1,8 +1,6 @@
 /**
  * @file
  * Integration Report response handlers.
- *
- * phpcs:disable Generic.PHP.UpperCaseConstant.Found.
  */
 
 (function integrationReport() {
@@ -10,7 +8,6 @@
    * Integration Report helpers.
    */
   Drupal.IntegrationReport = Drupal.IntegrationReport || {
-    // Tags allowed through sanitization.
     ALLOWED_TAGS: [
       'ul',
       'ol',
@@ -33,7 +30,6 @@
       'h6',
     ],
 
-    // Attributes allowed on specific tags.
     ALLOWED_ATTRS: {
       a: ['href', 'title'],
       span: ['class'],
@@ -114,7 +110,6 @@
               return;
             }
 
-            // Remove all attributes except those explicitly allowed.
             const tagAllowed = allowedAttrs[tag] || [];
             const attrs = Array.from(child.attributes);
             for (let j = 0; j < attrs.length; j++) {
@@ -420,6 +415,7 @@
         this.rerunCheck(row.dataset.statusResult);
       });
     },
+
     // The postMessage type of the frames of browser checks.
     BROWSER_MESSAGE_TYPE: 'IntegrationReportBrowser',
 
