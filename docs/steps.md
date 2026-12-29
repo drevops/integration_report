@@ -20,7 +20,7 @@ Their messages show the URL without user info, and with `***` for each query str
 
 ## Write your own step
 
-For a step of your own, pass a method to `CallbackStep`. The method receives a `StepContext`, which holds the site's HTTP client and the results of the earlier steps of the check. A step passes a value on with `StepResult::pass($message, $value)`, and a later step reads it with `$context->value('step_id')`:
+For a step of your own, pass a method to `CallbackStep`. The method receives a `StepContext`, which holds the HTTP client for the step's requests and the results of the earlier steps of the check. A step passes a value on with `StepResult::pass($message, $value)`, and a later step reads it with `$context->value('step_id')`:
 
 ```php
 $integration->check('orders', $this->t('Orders'))

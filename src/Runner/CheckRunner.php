@@ -27,7 +27,7 @@ class CheckRunner implements CheckRunnerInterface {
    * Constructs a CheckRunner.
    *
    * @param \GuzzleHttp\ClientInterface $httpClient
-   *   The HTTP client that steps use.
+   *   The HTTP client that steps get when run() receives none.
    * @param \Psr\Log\LoggerInterface $logger
    *   The logger for exceptions that steps throw.
    */
