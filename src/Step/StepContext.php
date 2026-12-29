@@ -19,7 +19,7 @@ final readonly class StepContext {
    * Constructs a StepContext.
    *
    * @param \GuzzleHttp\ClientInterface $httpClient
-   *   The HTTP client of the site.
+   *   The HTTP client for the requests of the step.
    * @param array<string, \Drupal\integration_report\Result\StepResult> $results
    *   The results of the earlier steps of the check, keyed by step ID.
    */
@@ -29,7 +29,7 @@ final readonly class StepContext {
   ) {}
 
   /**
-   * Returns the HTTP client of the site.
+   * Returns the HTTP client for the requests of the step.
    */
   public function http(): ClientInterface {
     return $this->httpClient;
