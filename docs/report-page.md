@@ -26,6 +26,8 @@ A [schedule-only check](concepts.md#choose-when-a-check-runs) doesn't run on pag
 
 The integration heading shows the worst result of its checks. It shows **FAIL** when any check fails, even while its other checks run. Until then, it shows **Loading...** while any check runs. **Not run yet** ranks between **OK** and **SLOW**. A failing check also expands its integration.
 
+The heading shows **No checks** when the integration has no check to show, such as when every check is turned off in this environment. When the site can't load the checks of an integration, the heading shows **FAIL** and the site log has the details.
+
 ## Expand and run checks
 
 To show or hide what's under a heading or a row, click it or focus it and press <kbd>Enter</kbd> or <kbd>Space</kbd>. Each heading and row reports its state to screen readers through `aria-expanded`.

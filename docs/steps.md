@@ -6,15 +6,15 @@ A step is 1 test inside a check. Read this page to use the step classes that the
 
 A step is an object that implements `StepInterface`. Its `run()` method returns a `StepResult`, created with `StepResult::pass()`, `StepResult::fail()` or `StepResult::skipped()`, each with an optional message.
 
-The module ships 3 step classes:
+The module ships 3 step classes that each run a ready-made test:
 
 | Class | Passes when |
 |---|---|
-| `HttpStatusStep` | The URL answers with the expected status code, `200` by default. It also takes the HTTP method |
-| `ResponseContainsStep` | The URL answers with a body that contains the given text |
+| `HttpStatusStep` | The URL answers with the expected status code, `200` by default |
+| `ResponseContainsStep` | The URL answers with a body that contains the given text, whatever the status code |
 | `CertificateExpiryStep` | The host's TLS certificate is trusted, matches the host name and expires in the given number of days or later, `14` by default. It also takes the port, `443` by default |
 
-The 2 HTTP steps fail with a message when the site can't connect to the URL. They stop reading a response body at 10 MB, measured after decompression. For a larger body, `ResponseContainsStep` fails, and `HttpStatusStep` checks the status and passes on the response with an empty body.
+The 2 HTTP steps extend `HttpStepBase` and send a `GET` request. To send another method, name the `method` argument, such as `method: 'HEAD'`. The steps fail with a message when the site can't connect to the URL. They stop reading a response body at 10 MB, measured after decompression. For a larger body, `ResponseContainsStep` fails. `HttpStatusStep` still checks the status, and its value for later steps is the response with an empty body.
 
 Their messages show the URL without user info, and with `***` for each query string value.
 
@@ -42,13 +42,13 @@ protected function checkOrderCount(StepContext $context): StepResult {
 }
 ```
 
-`HttpStatusStep` passes on the response as its value, so the `count` step reads the response of the `list` step. Check the size of a body before you decode it, because decoded JSON takes far more memory than its text.
+`HttpStatusStep` passes on the response as its value, so the `count` step reads the response of the `list` step. The value of `ResponseContainsStep` is the body as a string. Check the size of a body before you decode it, because decoded JSON takes far more memory than its text.
 
 The 10 MB limit covers only steps that extend `HttpStepBase`. For a request that your method sends through `$context->http()`, set your own limit.
 
 For a step that several integrations reuse, extend `StepBase`. For a reusable step that checks 1 response, extend `HttpStepBase` and implement `evaluate()`.
 
-When a step throws an exception, the page logs it and shows the step as failed with a generic message. Exception text can hold credentials, so it stays in the log.
+When a step throws an exception, the step fails with a generic message. Exception text can hold credentials, so it goes only to the site log.
 
 ## Check a certificate
 
@@ -59,7 +59,7 @@ When a step throws an exception, the page logs it and shows the step as failed w
 - The certificate doesn't chain to a trusted root or doesn't match the host name.
 - The site can't connect or read the certificate.
 
-Its messages name only the host and port.
+Its messages name the host and port, and the expiry date when it matters. They leave out the text of connection errors.
 
 `CertificateExpiryStep` runs only in the checks you add it to. In your integration's `define()`, pass it to `step()` as you would any other step. Its constructor takes the following arguments:
 
@@ -69,11 +69,11 @@ Its messages name only the host and port.
 | `label` | Required | The step label on the report page |
 | `host` | Required | The host whose certificate the step reads |
 | `port` | `443` | The port of the TLS service |
-| `days` | `14` | The step fails when the certificate expires within this many days. `0` fails only an expired certificate |
+| `days` | `14` | The step fails when the certificate expires within this many days. With `0`, a trusted certificate that matches the host fails only after it expires |
 | `reader` | A `StreamCertificateReader` | Reads the certificate. See [Read the certificate another way](#read-the-certificate-another-way) |
 | `time` | The system time | A `TimeInterface` that gives the current time, for tests |
 
-Name the optional arguments you set, so you can skip the ones that keep their default. To fail a check when the payments API's certificate has fewer than 30 days left:
+Pass the optional arguments by name, so you can skip the ones that keep their default. To fail a check when the payments API's certificate has fewer than 30 days left:
 
 ```php
 $integration->check('certificate', $this->t('API certificate'))

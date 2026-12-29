@@ -54,4 +54,19 @@ class MyApiIntegration extends IntegrationBase {
 }
 ```
 
-After the move, rebuild the caches with `drush cache:rebuild` and open `/admin/reports/integrations`. Confirm that the integration's heading shows **OK**.
+After you move every report, update the module on your site:
+
+1. Install 3.x of the module:
+
+   ```bash
+   composer require 'drupal/integration_report:^3.0@alpha'
+   ```
+
+2. Run the database updates, which add the [settings of scheduled runs](scheduled-runs.md#change-the-settings), then rebuild the caches:
+
+   ```bash
+   drush updatedb
+   drush cache:rebuild
+   ```
+
+3. Open `/admin/reports/integrations`. Confirm that the integration's heading shows **OK**.
