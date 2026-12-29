@@ -22,7 +22,7 @@ use Drupal\integration_report\Definition\CheckDefinition;
 final class IntegrationBuilder {
 
   /**
-   * The pattern that check and step IDs match.
+   * The pattern that check IDs, step IDs and server call names match.
    */
   const string ID_PATTERN = '/^[a-z0-9_]+$/D';
 
@@ -62,7 +62,8 @@ final class IntegrationBuilder {
    *   The checks.
    *
    * @throws \LogicException
-   *   When a check has no steps.
+   *   When a check has neither server steps nor a browser script, or when a
+   *   browser check runs only on the schedule.
    */
   public function build(): array {
     return array_values(array_map(static fn(CheckBuilder $check): CheckDefinition => $check->build(), $this->checks));
