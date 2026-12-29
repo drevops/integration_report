@@ -41,7 +41,7 @@ Make sure you have the following:
 6. On Drupal.org, open the project's page and add a release for the tag.
 7. If `README.md` changed since the last release, check out the tag and ask Claude Code to "update the Drupal.org project page", so the page copies the README of the release. A README fix that the skill makes goes into the next release. Then replace the description of the project page with the content of `.artifacts/drupalorg-project-page.html`, as [Update the Drupal.org project page](https://eddy.drevops.com/installation#update-the-drupalorg-project-page) shows.
 
-Push 1 version tag at a time, and push the tag before you publish the release. Publishing a release whose tag doesn't exist yet creates the tag from the default branch's tip, which `Test` never ran on.
+Push 1 version tag at a time, and push the tag before you publish the release. Publishing a release whose tag doesn't exist yet creates the tag from the default branch's tip, so the release is public before `Test` runs on the tag.
 
 ## Deployment secrets and variables
 
@@ -59,6 +59,6 @@ A version tag deploys through the `release` environment, and the default branch 
 | `DEPLOY_BRANCH` | Repository variable | No | The destination branch of the default branch. Every other branch pushes to its own name, and tags deploy as tags. A name that another branch of the repository has fails the deployment |
 | `DEPLOY_SSH_KNOWN_HOSTS` | Repository variable | No | The SSH host keys of a destination other than `git.drupal.org` and `github.com` |
 
-To move the secrets from the repository into both environments, follow [Move the deploy secrets into environments](https://eddy.drevops.com/deployment#move-the-deploy-secrets-into-environments). It checks `deploy.yml` and the branch policy of both environments before the repository copies go. A job reads the repository secret when its environment has none. So a project that keeps the secrets in the repository still deploys, but every pull request job can read them. A private repository without a GitHub plan that offers environments keeps them in the repository.
+To move the secrets from the repository into both environments, follow [Move the deploy secrets into environments](https://eddy.drevops.com/deployment#move-the-deploy-secrets-into-environments). It checks `deploy.yml` and the branch policy of both environments before the repository copies go. A job reads the repository secret when its environment has none. So a project that keeps the secrets in the repository still deploys, but every job of a pull request from a branch of the repository can read them. A private repository without a GitHub plan that offers environments keeps them in the repository.
 
 [Set up deployment](https://eddy.drevops.com/deployment/setup) shows how to create the SSH key and test the deployment before you turn it on.
