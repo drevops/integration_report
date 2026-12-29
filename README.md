@@ -179,7 +179,7 @@ None.
 ## Community documentation
 
 - [Documentation](docs/README.md) - Explains how to write integrations, checks and steps, run them on a schedule and upgrade from 2.x.
-- [integration_report.api.php](integration_report.api.php) - Documents the attribute, the methods that an integration implements and the alter hook.
+- [integration_report.api.php](integration_report.api.php) - Documents the attribute, the methods that an integration implements, the alter hook and a notifier.
 - [Integration Report Example module](modules/integration_report_example) - Holds 2 working integrations. Run `drush pm:install integration_report_example` to add them to the page.
 
 ## Contributing

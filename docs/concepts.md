@@ -18,7 +18,7 @@ An integration plugin lists its checks in its `define()` method, and each check 
 
 A check runs in 1 or both of 2 ways:
 
-- **Live checks** run each time someone opens or reloads the report page, so the page shows the current state of each service. The page loads each check in its own `<iframe>`, so a check that redirects, such as single sign-on (SSO), still works. A browser check runs only live, because it needs a browser. Scheduled runs list it as **Not run**.
+- **Live checks** run each time someone opens or reloads the report page, so the page shows the current state of each service. The page loads each check in its own `<iframe>`, so a check that redirects, such as single sign-on (SSO), still works. A browser check runs only live, because it needs a browser.
 - **Scheduled checks** run on cron at the interval you set. The site stores each last result and emails the recipients you set when a check starts failing or recovers, so you hear about an outage without opening the page.
 
 By default, every check runs live. It also runs on the schedule after you set an interval, as [Scheduled runs and notifications](scheduled-runs.md) describes.
@@ -41,7 +41,7 @@ $integration->check('certificate', $this->t('API certificate'))
   ->step(new CertificateExpiryStep('expiry', $this->t('Certificate is valid for 30 days or more'), host: 'api.example.com', days: 30));
 ```
 
-A schedule-only check gets new results only while [scheduled runs](scheduled-runs.md) are on and their settings include it. A browser check set to `RunOn::Schedule` throws a `LogicException` when its integration's checks are built. The report page then shows that integration as **FAIL**.
+A schedule-only check runs on its own only while [scheduled runs](scheduled-runs.md) are on and their settings include it. A browser check set to `RunOn::Schedule` throws a `LogicException` when its integration's checks are built. The report page then shows that integration as **FAIL**.
 
 ## Group your checks
 

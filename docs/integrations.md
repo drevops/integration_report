@@ -19,7 +19,7 @@ An integration implements `define()` and can also override the following methods
 
 | Method | Default | Description |
 |---|---|---|
-| `access()` | `TRUE` | If `FALSE`, the page leaves the integration out and its check URLs return 403. |
+| `access()` | `TRUE` | If `FALSE`, the page and scheduled runs leave the integration out, and its check URLs return 403. |
 | `build()` | Empty | A render array that the page shows below the checks of the integration. |
 
 To add content below the checks of an integration, return a render array from `build()`. [How the page handles report output](../README.md#how-the-page-handles-report-output) covers what the page escapes.
@@ -39,10 +39,10 @@ public function __construct(array $configuration, string $plugin_id, mixed $plug
 | Method | Default | Description |
 |---|---|---|
 | `step($step)` | None | Adds a server step. Steps run in the order you add them. |
-| `browser($script)` | None | Makes the check a browser check, as [Write a browser check](browser-checks.md) describes. |
+| `browser($script)` | None | Makes the check a browser check. [Write a browser check](browser-checks.md) describes it and the `page()`, `data()` and `serverCall()` methods, which you call after `browser()`. |
 | `description($text)` | Empty | The text under the check's label. |
-| `slowAfter($milliseconds)` | `10000` | The time from which a passing check shows as slow. |
-| `access($access)` | `TRUE` | If `FALSE`, the page leaves the check out and its URLs return 403. |
+| `slowAfter($milliseconds)` | `10000` | The time from which a passing check shows as slow, at least `1`. |
+| `access($access)` | `TRUE` | If `FALSE`, the page and scheduled runs leave the check out, and its URLs return 403. |
 | `runOn($runOn)` | `RunOn::Both` | When the check runs, as [Choose when a check runs](concepts.md#choose-when-a-check-runs) describes. |
 
 A check has server steps or a browser script, never both. Check and step IDs and server call names use lowercase letters, digits and underscores. A check ID is unique within its integration, and a step ID or a server call name within its check.
@@ -56,7 +56,7 @@ $integration->check('auth', $this->t('API key'))
   ->access(Settings::get('example_module_api_key') !== NULL);
 ```
 
-`access()` on the integration or the check keeps it off the page in the environments where it doesn't apply, such as production.
+`access()` on the integration or the check keeps it off the page and out of scheduled runs in the environments where it doesn't apply, such as production.
 
 ## Change another module's integration
 
