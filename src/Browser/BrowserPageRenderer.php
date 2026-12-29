@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Drupal\integration_report\Browser;
 
-use Drupal\integration_report\Definition\BrowserDefinition;
 use Drupal\Component\Serialization\Json;
 use Drupal\Core\Messenger\MessengerInterface;
 use Drupal\Core\Render\AttachmentsResponseProcessorInterface;
@@ -15,6 +14,7 @@ use Drupal\Core\Routing\RouteMatchInterface;
 use Drupal\Core\Session\AccountSwitcherInterface;
 use Drupal\Core\Session\AnonymousUserSession;
 use Drupal\Core\Session\MetadataBag;
+use Drupal\integration_report\Definition\BrowserDefinition;
 use Drupal\integration_report\Definition\CheckDefinition;
 use Drupal\integration_report\IntegrationInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
