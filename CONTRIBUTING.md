@@ -5,10 +5,11 @@ This guide is for developers working on this extension. Follow it to build a loc
 ## Local development
 
 1. Install the following tools:
-   - PHP with SQLite support, in the version that your Drupal major needs. The build defaults to the newest major in this list, as [Drupal versions](#drupal-versions) describes:
+   - PHP with the SQLite and GD extensions, in the version that your Drupal major needs. The build defaults to the newest major in this list, as [Drupal versions](#drupal-versions) describes:
      - PHP 8.3 or newer for Drupal 11
      - PHP 8.5 or newer for Drupal 12
-   - Composer
+   - The [pcov](https://github.com/krakjoe/pcov) PHP extension, for the coverage reports that the PHPUnit runs write
+   - Composer, Git and the `patch` command
    - Node.js 22.22.2 or later with npm, for the JavaScript tools that the build installs
    - [Ahoy](https://github.com/ahoy-cli/ahoy)
 2. Clone this repository.
@@ -64,8 +65,8 @@ To build another Drupal version for 1 run, set `DRUPAL_VERSION` when you run the
 # Newest stable Drupal 11 release.
 DRUPAL_VERSION=11 ahoy build
 
-# Newest Drupal 11.4.x patch release.
-DRUPAL_VERSION=11.4.0 ahoy build
+# Newest Drupal 11.5.x patch release.
+DRUPAL_VERSION=11.5.0 ahoy build
 
 # Newest Drupal 11 beta, release candidate or stable release.
 DRUPAL_VERSION=11@beta ahoy build
@@ -96,7 +97,7 @@ The build installs [`cweagans/composer-patches`](https://github.com/cweagans/com
 }
 ```
 
-A patch that no longer applies fails the build. `scripts/eddy-tooling` applies the patches declared for `drevops/eddy-tooling` when it installs the tooling into `vendor/`, so those patches stay out of the build. Give each remote patch for `drevops/eddy-tooling` a `sha256` key with the checksum of the patch file, or `scripts/eddy-tooling` stops.
+A patch that no longer applies fails the build. `scripts/eddy-tooling` applies the patches that `composer.dev.json` declares for `drevops/eddy-tooling` when it installs the tooling into `vendor/`, so those patches stay out of the build. Declare each remote patch for `drevops/eddy-tooling` as an object with `description`, `url` and `sha256` keys. The `sha256` key holds the checksum of the patch file, and `scripts/eddy-tooling` stops without it.
 
 `composer.json` ships with the extension, so a site that installs the extension with composer-patches 2.x applies the patches declared there too. That site has no `patches/` directory, so reference each patch in `composer.json` by a public URL.
 
@@ -108,7 +109,7 @@ When `COMPOSER_AUTH` is already set, in your shell or in `.env`, the build uses 
 
 ### Provisioning the website
 
-The provision command installs a Drupal site from the `standard` profile. It enables the extension and every `drupal/*` module and theme in the `suggest` section of `composer.json`. To install from another profile, set the `DRUPAL_PROFILE` environment variable.
+The provision command installs a Drupal site from the `standard` profile. It enables the extension and every `drupal/*` module and theme in the `suggest` section of `composer.json`. It also enables `sdc_devel` when the build includes that module. To install from another profile, set the `DRUPAL_PROFILE` environment variable.
 
 The start command serves the site on `localhost` and prints its URL. To serve the site on another host name, set the `WEBSERVER_HOST` environment variable.
 
@@ -150,10 +151,10 @@ With XDebug on, every request starts a debug session, so a browser extension tha
 The following tools check the codebase. The `drevops/eddy-tooling` package supplies the configuration file of each tool and copies it into the build. A file in the project root replaces the tooling's copy as a whole:
 - PHPCS checks PHP code against the `Drupal`, `DrupalPractice`, `DrevOps` and `PHPCompatibility` standards.
 - PHPStan analyzes PHP code statically.
-- Drupal Rector finds deprecated PHP code and fixes it.
+- Drupal Rector finds deprecated and outdated PHP code.
 - Twig CS Fixer checks Twig templates.
 - Composer Normalize checks the key order and formatting of `composer.json`.
-- ESLint checks JavaScript code.
+- ESLint checks JavaScript and YAML code.
 - Stylelint checks CSS code.
 
 To change a configuration file, copy the tooling's version into the project root, edit the copy, then run the build again:
@@ -179,7 +180,7 @@ ahoy lint-fix
 
 ### PHPStan baseline
 
-`phpstan-baseline.neon` in the project root lists the errors that PHPStan ignores. `phpstan.neon` includes it, and Drupal.org GitLab CI reads the same file, so both ignore the same errors.
+When the project root has a `phpstan-baseline.neon`, it lists the errors that PHPStan ignores. `phpstan.neon` includes it, and Drupal.org GitLab CI reads the same file, so both ignore the same errors.
 
 To write every error that PHPStan reports into the baseline, assemble the codebase, then run:
 
@@ -191,13 +192,13 @@ Run the command again after you fix an error, so the baseline drops it. Commit `
 
 ## Testing
 
-To run every test:
+The Functional and FunctionalJavascript tests request the development server, so run `ahoy start` first. To run every PHPUnit test and then the Jest tests:
 
 ```bash
 ahoy test
 ```
 
-The PHPUnit tests live in the `tests/src` directory. The tooling places its `phpunit.xml` in the build to configure PHPUnit to run the tests. It uses Drupal core's bootstrap file, `web/core/tests/bootstrap.php`, to boot Drupal before the tests run. A PHPUnit configuration file that you commit to the project root replaces the tooling's copy of the same name.
+The PHPUnit tests live in the `tests/src` directory. The tooling places its `phpunit.xml` in the build to configure PHPUnit to run the tests. It uses Drupal core's bootstrap file, `web/core/tests/bootstrap.php`, to set up autoloading before the tests run. A PHPUnit configuration file that you commit to the project root replaces the tooling's copy of the same name.
 
 To run 1 test suite:
 
@@ -206,11 +207,12 @@ ahoy test-unit                    # Run Unit tests
 ahoy test-kernel                  # Run Kernel tests
 ahoy test-functional              # Run Functional tests
 ahoy test-functional-javascript   # Run FunctionalJavascript tests
+ahoy test-javascript              # Run Jest tests
 ```
 
 ### Running FunctionalJavascript tests
 
-FunctionalJavascript tests drive a real browser through WebDriver. By default, they use the Google Chrome installed on your machine, with a matching `chromedriver` that the first run downloads.
+FunctionalJavascript tests drive a real browser through WebDriver. By default, they use the Google Chrome installed on your machine, with a matching `chromedriver` from your `PATH` or one that the first run downloads.
 
 To run the FunctionalJavascript tests with Chrome:
 
@@ -286,4 +288,4 @@ The `Test` checks run the Jest tests.
 The `Lint` checks run the coding standards tools.
 A maintainer merges the pull request after every check passes and the review is done.
 
-The `Audit` workflow, `audit.yml`, scans the code of the pull request with CodeQL and Semgrep in its `Audit code with CodeQL and Semgrep` check. It uploads OpenSSF Scorecard, CodeQL and Semgrep results to the **Security** tab. On a private repository, the uploads need GitHub Advanced Security.
+The `Audit` workflow, `audit.yml`, scans the code of the pull request with CodeQL and Semgrep in its `Audit code with CodeQL and Semgrep` check. It uploads the results to the **Security** tab. OpenSSF Scorecard runs only on the default branch. On a private repository, the uploads need GitHub Advanced Security.
