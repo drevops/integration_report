@@ -92,7 +92,7 @@ final class IntegrationReportCommands extends DrushCommands {
 
     $message = match (TRUE) {
       !$check->ran() => 'Browser checks run only on the report page.',
-      $failed_step instanceof StepResult =>trim($failed_step->stepLabel . ': ' . $failed_step->plainMessage(), ' :'),
+      $failed_step instanceof StepResult => trim($failed_step->stepLabel . ': ' . $failed_step->plainMessage(), ' :'),
       default => '',
     };
 
