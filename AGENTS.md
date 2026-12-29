@@ -20,7 +20,7 @@ Run each tool through its `ahoy` wrapper, never the binary directly:
 - **Twig CS Fixer**: `ahoy lint` / `ahoy lint-fix` - never `vendor/bin/twig-cs-fixer`.
 - **Composer Normalize**: `ahoy lint` / `ahoy lint-fix` - never `composer normalize` in the project root, which has no plugin installed.
 - **ESLint / Stylelint**: `ahoy lint` / `ahoy lint-fix` - never `npx eslint` or `npx stylelint`.
-- **PHPUnit**: `ahoy test` / `ahoy test-unit` / `ahoy test-kernel` / `ahoy test-functional` - never `vendor/bin/phpunit`.
+- **PHPUnit**: `ahoy test` / `ahoy test-unit` / `ahoy test-kernel` / `ahoy test-functional` / `ahoy test-functional-javascript` - never `vendor/bin/phpunit`.
 - **Jest**: `ahoy test-javascript` - never `npx jest`.
 - **Drush**: `ahoy drush <command>` - never `build/vendor/bin/drush` directly.
 
@@ -64,7 +64,7 @@ Run each tool through its `ahoy` wrapper, never the binary directly:
 
 **Key Directories:**
 - `src/` - Extension source code (services, forms, etc.)
-- `tests/src/` - PHPUnit tests (Unit/, Kernel/, Functional/)
+- `tests/src/` - PHPUnit tests (Unit/, Kernel/, Functional/, FunctionalJavascript/)
 - `config/schema/` - Configuration schema definitions
 - `build/` - Assembled Drupal codebase (symlinked extension)
 - `vendor/` - The installed `drevops/eddy-tooling` package, whose commands (`vendor/bin/eddy-*`) assemble, start, provision and deploy the extension. Not committed and not part of the extension
@@ -73,14 +73,15 @@ Run each tool through its `ahoy` wrapper, never the binary directly:
 
 ## Architecture
 
+- **Plugin-based integrations**: Each integration is a plugin class with the `#[Integration]` attribute in the `Plugin\Integration` namespace of a module. `src/IntegrationPluginManager.php` discovers the plugins, and each one adds its checks and their steps in `define()`
 - **Service-based architecture**: Main functionality in services registered via `*.services.yml`
 - **Configuration-driven**: Uses Drupal configuration system with schema validation
-- **Test coverage**: Unit, kernel, and functional test examples provided
+- **Test coverage**: PHPUnit unit, kernel, functional and FunctionalJavascript tests in `tests/src/`, and Jest tests in `js/*.test.js`
 - **Form integration**: Admin forms in `src/Form/` for configuration
 
 ## Environment Variables
 
-- `DRUPAL_VERSION` - Target Drupal version (e.g., `11`, `12`, `11.4.0`, `12@beta`). Defaults to the highest major in the `core_version_requirement` of the `.info.yml` file that has a stable release
+- `DRUPAL_VERSION` - Target Drupal version (such as `11`, `12`, `11.5.0` or `12@beta`). Defaults to the highest major in the `core_version_requirement` of the `.info.yml` file that has a stable release
 - `WEBSERVER_HOST` - Development server host (default: localhost)
 - `WEBSERVER_PORT` - Development server port. Auto-discovered from range 8000-8099 and written to `.env` if not already set
 - `WEBDRIVER_BACKEND` - FunctionalJavascript WebDriver backend: `chromedriver` (default, drives the locally installed Chrome with no Docker) or `selenium` (Docker container)
@@ -120,12 +121,12 @@ To change a file, run `ahoy eject <file>` to copy the tooling's version into the
 
 - **GitHub Actions**: `.github/workflows/test.yml` and deployment
 - **Matrix testing**:
-  - Drupal 11 on PHP 8.3-8.5
+  - Drupal 11 on PHP 8.3 and 8.5
   - Drupal 12 on PHP 8.5
 - **Automated deployment**: Mirror to Drupal.org after CI passes, for branches and for version tags on the default branch and the major branches. Version tags deploy through the `release` environment, with required reviewers, and the default branch and the `.x` branches through `canary`. Both environments hold the `DEPLOY_*` secrets and allow only the default branch and the major branches, so pull request jobs can't read them
 - **Audit**: `.github/workflows/audit.yml` uploads OpenSSF Scorecard, CodeQL and Semgrep results to code scanning
 - **Release notes**: `.github/workflows/draft-release-notes.yml` keeps a draft release with the merged pull requests, through Release Drafter (config at `.github/release-drafter.yml`)
-- **Pull request assignment**: `.github/workflows/assign-author.yml` assigns each pull request without an assignee to its author
+- **Pull request assignment**: `.github/workflows/assign-author.yml` assigns each pull request without an assignee to its author, except pull requests from forks and from Renovate
 - **Pull request template**: `.github/PULL_REQUEST_TEMPLATE.md` prefills the description of a new pull request
 - **Workflow permissions**: Every workflow starts from `permissions: {}` and grants each job only what it needs
 - **Releases**: `RELEASING.md` describes the release flow and `SECURITY.md` the security policy
@@ -134,7 +135,7 @@ To change a file, run `ahoy eject <file>` to copy the tooling's version into the
 
 - The `build/` directory contains the assembled Drupal site
 - Extension files are symlinked from root into `build/web/modules/custom/`
-- `assemble` links each top-level file and directory of the project on its own, apart from `build/`, `vendor/` and names that start with a dot, so a top-level entry added after the build, such as a new `components/` or `templates/` directory, stays invisible to Drupal until `assemble`, `start` and `provision` run again. `assemble` replaces `build/`, including the site's `settings.php`, so `provision` reinstalls the site in a fresh database
+- `assemble` links each top-level file and directory of the project on its own, apart from `build/`, `vendor/` and names that start with a dot, so a top-level entry added after the build, such as a new `components/` directory, stays invisible to Drupal until `assemble`, `start` and `provision` run again. `assemble` replaces `build/`, including the site's `settings.php`, so `provision` reinstalls the site in a fresh database
 - SQLite database created in `build/site_integration_report.sqlite`, so `assemble` and `reset` remove it with the build
 - The PHP and JavaScript quality tools run from within the `build/` directory
 
