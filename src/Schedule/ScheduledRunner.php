@@ -289,6 +289,7 @@ class ScheduledRunner implements ScheduledRunnerInterface {
    */
   protected function storeResults(Report $report): void {
     $changes = [];
+    $unknown = [];
     $first_exception = NULL;
 
     foreach ($report->checks() as $reported) {
@@ -307,6 +308,7 @@ class ScheduledRunner implements ScheduledRunnerInterface {
       catch (\Throwable $exception) {
         Error::logException($this->logger, $exception);
         $first_exception ??= $exception;
+        $unknown[] = $integration_id . '/' . $check_id;
         continue;
       }
 
@@ -316,7 +318,7 @@ class ScheduledRunner implements ScheduledRunnerInterface {
     }
 
     if ($changes !== []) {
-      $this->notify(new Notification($report, $changes, $this->settings()->get('digest') === TRUE));
+      $this->notify(new Notification($report, $changes, $this->settings()->get('digest') === TRUE, $unknown));
     }
 
     if ($first_exception instanceof \Throwable) {

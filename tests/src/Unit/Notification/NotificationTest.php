@@ -116,6 +116,9 @@ class NotificationTest extends UnitTestCase {
     $digest = new Notification($report, [$failed, $recovered, $failed_login], TRUE);
     $this->assertSame(['stripe/checkout', 'sso/api'], array_map(static fn(ReportedCheck $reported): string => $reported->integration->integrationId . '/' . $reported->check->checkId, $digest->stillFailing()));
 
+    $unknown = new Notification($report, [$failed, $recovered, $failed_login], TRUE, ['stripe/checkout']);
+    $this->assertSame(['sso/api'], array_map(static fn(ReportedCheck $reported): string => $reported->integration->integrationId . '/' . $reported->check->checkId, $unknown->stillFailing()), 'A check whose change is unknown is not still failing.');
+
     $this->assertSame([], (new Notification($report, [$recovered]))->changesOf(StatusChange::Failed));
   }
 

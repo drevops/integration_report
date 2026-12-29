@@ -29,9 +29,9 @@ final class LimitedBodyStream implements StreamInterface {
   protected int $written;
 
   /**
-   * Whether a write went over the limit.
+   * Whether a write went over the limit since the last reset.
    */
-  protected bool $exceeded = FALSE;
+  protected bool $exceeded;
 
   /**
    * Constructs a LimitedBodyStream.
@@ -51,10 +51,11 @@ final class LimitedBodyStream implements StreamInterface {
   public function reset(): void {
     $this->stream = Utils::streamFor(Utils::tryFopen('php://temp', 'w+'));
     $this->written = 0;
+    $this->exceeded = FALSE;
   }
 
   /**
-   * Returns whether a write went over the limit.
+   * Returns whether a write went over the limit since the last reset.
    */
   public function isExceeded(): bool {
     return $this->exceeded;

@@ -22,11 +22,15 @@ final readonly class Notification {
    *   The checks that started failing or recovered, in report order.
    * @param bool $digest
    *   Whether the notification also lists the checks that are still failing.
+   * @param list<string> $unknown
+   *   The '{integration}/{check}' keys of the checks whose change is unknown,
+   *   because their result could not be stored.
    */
   public function __construct(
     public Report $report,
     public array $changes,
     public bool $digest = FALSE,
+    public array $unknown = [],
   ) {}
 
   /**
@@ -53,13 +57,13 @@ final readonly class Notification {
       return [];
     }
 
-    $changed = [];
+    $excluded = array_fill_keys($this->unknown, TRUE);
 
     foreach ($this->changes as $check_change) {
-      $changed[$check_change->integration->integrationId . '/' . $check_change->check->checkId] = TRUE;
+      $excluded[$check_change->integration->integrationId . '/' . $check_change->check->checkId] = TRUE;
     }
 
-    return array_values(array_filter($this->report->checks(), static fn(ReportedCheck $reported): bool => $reported->check->status() === ResultStatus::Fail && !isset($changed[$reported->integration->integrationId . '/' . $reported->check->checkId])));
+    return array_values(array_filter($this->report->checks(), static fn(ReportedCheck $reported): bool => $reported->check->status() === ResultStatus::Fail && !isset($excluded[$reported->integration->integrationId . '/' . $reported->check->checkId])));
   }
 
 }
