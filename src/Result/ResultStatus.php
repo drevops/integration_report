@@ -29,7 +29,7 @@ enum ResultStatus: string {
    * @return \Drupal\integration_report\Result\ResultStatus
    *   The worst status, or Pass when none is given.
    */
-  public static function worst(ResultStatus ...$statuses): ResultStatus {
+  public static function worst(self ...$statuses): self {
     $worst = self::Pass;
 
     foreach ($statuses as $status) {
